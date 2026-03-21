@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
-  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star
+  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye
 } from "lucide-react";
 
 const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
@@ -68,6 +68,28 @@ const processVideoUrl = (url?: string) => {
               .replace("dl=0", "raw=1");
   }
   return url;
+};
+
+const saveVideoProgress = (url?: string, currentTime?: number, duration?: number) => {
+  if (!url || !duration || duration === 0 || currentTime === undefined) return;
+
+  const currentData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+
+  // 6s no vistos
+  if (currentTime < 6) {
+    if (currentData[url]) {
+      delete currentData[url];
+      localStorage.setItem('lunix_progress', JSON.stringify(currentData));
+      window.dispatchEvent(new Event('lunix_progress_updated'));
+    }
+    return;
+  }
+
+  const isFinished = duration - currentTime <= 120;
+  currentData[url] = { currentTime, duration, isFinished };
+  localStorage.setItem('lunix_progress', JSON.stringify(currentData));
+  
+  window.dispatchEvent(new Event('lunix_progress_updated'));
 };
 
 const getCleanSeasonName = (seasonName: string, showTitle: string) => {
@@ -222,15 +244,35 @@ function LunixPlayer({
         .netflix-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
       `}} />
 
-      <video 
+<video 
         ref={videoRef}
         src={processVideoUrl(episode.videoUrl)}
         className="w-full h-full object-contain"
         autoPlay
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onTimeUpdate={(e) => {
+          const time = e.currentTarget.currentTime;
+          setCurrentTime(time);
+          if (Math.floor(time) % 5 === 0) {
+            saveVideoProgress(episode.videoUrl, time, e.currentTarget.duration);
+          }
+        }}
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration);
+          
+          // LEER EL PROGRESO GUARDADO Y REANUDAR
+          const savedData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+          const progress = savedData[episode.videoUrl];
+          
+          if (progress && !progress.isFinished && progress.currentTime > 0) {
+            e.currentTarget.currentTime = progress.currentTime;
+            setCurrentTime(progress.currentTime);
+          }
+        }}
         onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
+        onPause={(e) => {
+          setIsPlaying(false);
+          saveVideoProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
+        }}
       />
 
       <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
@@ -345,6 +387,7 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
   const [volume, setVolume] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState(false);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -483,18 +526,25 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
 
             <div className="flex items-center space-x-3">
               <div className="relative group/speed flex items-center">
-                <button className="text-white hover:text-[#BB86FC] transition-colors">
-                  <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+                <button 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsSpeedMenuOpen(!isSpeedMenuOpen);
+                  }}
+                  className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2"
+                >
+                  <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
-                <div className="absolute bottom-full right-1/2 translate-x-1/2 mb-4 opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl">
+                <div className={`absolute bottom-full right-1/2 translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl ${isSpeedMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible'}`}>
                   {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
                     <button
                       key={rate}
                       onClick={(e) => {
                         e.stopPropagation();
                         setPlaybackSpeed(rate);
+                        setIsSpeedMenuOpen(false);
                       }}
-                      className={`px-4 py-2 sm:py-3 text-xs sm:text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                      className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                     >
                       {rate}x
                     </button>
@@ -519,12 +569,25 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
 function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () => void }) {
   const [duration, setDuration] = useState<string | null>(episode.duration || null);
   const [loading, setLoading] = useState(!episode.duration);
+  const [progressData, setProgressData] = useState<{currentTime: number, duration: number, isFinished: boolean} | null>(null);
 
   useEffect(() => {
+    // Cargar el progreso
+    const loadProgress = () => {
+      const allProgress = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+      if (episode.videoUrl && allProgress[episode.videoUrl]) {
+        setProgressData(allProgress[episode.videoUrl]);
+      }
+    };
+
+    loadProgress();
+    window.addEventListener('lunix_progress_updated', loadProgress);
+
     if (episode.duration || !episode.videoUrl) {
       setLoading(false);
       return;
     }
+    
     const fallbackTimer = setTimeout(() => setLoading(false), 2500);
     const vid = document.createElement("video");
     vid.src = processVideoUrl(episode.videoUrl);
@@ -541,6 +604,10 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
       clearTimeout(fallbackTimer);
       setLoading(false);
     };
+
+    return () => {
+      window.removeEventListener('lunix_progress_updated', loadProgress);
+    };
   }, [episode]);
 
   return (
@@ -551,14 +618,33 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-700 font-bold text-xl sm:text-3xl">Lunix</div>
         )}
-        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300">
+        
+        {/* Ojo gris */}
+        {progressData?.isFinished && (
+          <div className="absolute inset-0 bg-black/60 z-10 flex items-center justify-center">
+            <Eye className="w-8 h-8 text-gray-400 opacity-80" />
+          </div>
+        )}
+
+        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300 z-20">
           <div className="p-1.5 sm:p-3 bg-[#BB86FC] rounded-full shadow-lg scale-75 group-hover:scale-100 transition-transform duration-300">
             <Play className="w-4 h-4 sm:w-6 sm:h-6 text-black fill-black" />
           </div>
         </div>
-        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center">
+
+        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center z-20">
           {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
         </div>
+
+        {/* Barra de progreso morada */}
+        {progressData && !progressData.isFinished && (
+          <div className="absolute bottom-0 left-0 right-0 h-1 sm:h-1.5 bg-gray-600 z-20">
+            <div 
+              className="h-full bg-[#BB86FC]" 
+              style={{ width: `${(progressData.currentTime / progressData.duration) * 100}%` }}
+            />
+          </div>
+        )}
       </div>
       <div className="pl-4 sm:p-4 flex flex-col flex-1 justify-center sm:justify-between bg-transparent sm:bg-[#1E1E1E]">
         <h4 className="text-white text-sm sm:text-base font-semibold group-hover:text-[#BB86FC] transition-colors line-clamp-2">{episode.title}</h4>

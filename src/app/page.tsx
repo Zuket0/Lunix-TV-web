@@ -485,7 +485,7 @@ export default function Home() {
               <Search className="w-6 h-6 md:w-8 md:h-8 mr-3 text-[#BB86FC]" />
               Resultados para "{searchQuery}"
             </h1>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
               {searchResults.length > 0 ? (
                 searchResults.map((item) => (
                   <Link href={`/detail/${item.id}`} key={item.id} className="group">
@@ -671,7 +671,7 @@ export default function Home() {
                   <Bookmark className="w-7 h-7 sm:w-9 sm:h-9 mr-3 md:mr-4 text-[#BB86FC]" />
                   Mi Lista
                 </h1>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-6 md:gap-8">
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
                   {currentCatalogList.map((item) => (
                     <Link href={`/detail/${item.id}`} key={item.id} className="group">
                       <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
