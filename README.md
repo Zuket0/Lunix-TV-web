@@ -1,36 +1,55 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Lunix TV - Versión Web
 
-## Getting Started
+Lunix TV es una plataforma de streaming web responsiva y moderna, diseñada para ofrecer una experiencia de usuario fluida y premium en la visualización de películas, series y anime. Construida con Next.js y Tailwind CSS, la aplicación consume un catálogo dinámico y cuenta con reproductores de video personalizados de alto rendimiento.
 
-First, run the development server:
+## Características Principales
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+* **Catálogo Dinámico:** Integración con un archivo JSON externo para cargar películas, series y animes en tiempo real.
+* **Reproductor Personalizado (LunixPlayer):** Reproductor de video nativo modificado con controles de velocidad (0.5x a 1.5x), salto de tiempo, control de volumen con slider interactivo y modo pantalla completa.
+* **Mini-Reproductor de Tráileres:** Reproductor integrado en la vista de detalles que inicia automáticamente en silencio.
+* **Buscador Global:** Sistema de búsqueda optimizado con filtrado en tiempo real por título y género.
+* **Mi Lista:** Sistema de guardado de favoritos utilizando almacenamiento local (`localStorage`) para persistencia de datos.
+* **Diseño Responsivo:** Interfaz adaptable que funciona perfectamente en dispositivos móviles, tablets y navegadores de escritorio.
+* **Splash Screen Animado:** Pantalla de bienvenida con animaciones CSS fluidas basadas en el uso de session storage.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Tecnologías Utilizadas
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+* **Framework:** Next.js (App Router)
+* **Librería de UI:** React
+* **Estilos:** Tailwind CSS
+* **Lenguaje:** TypeScript
+* **Iconografía:** Lucide React
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Requisitos Previos
 
-## Learn More
+Asegúrate de tener instalado [Node.js](https://nodejs.org/) en tu sistema.
 
-To learn more about Next.js, take a look at the following resources:
+## Instalación y Ejecución Local
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Para correr este proyecto en tu entorno local, sigue estos pasos:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Clona este repositorio o descarga el código fuente.
+2. Abre la terminal en la raíz del proyecto e instala las dependencias:
 
-## Deploy on Vercel
+   ```bash
+   npm install
+3. Inicia el servidor de desarrollo:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+    ```bash
+   npm run dev
+4. Abre http://localhost:3000 en tu navegador para ver la aplicación en funcionamiento.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Configuración del Catálogo de Datos
+El catálogo de contenido de la aplicación se alimenta desde un archivo JSON alojado de forma externa.
+
+Para modificar el contenido, actualiza la constante JSON_URL ubicada en la parte superior de los archivos de las pantallas (por ejemplo, page.tsx), reemplazando el enlace actual por la URL directa (raw) de tu propio archivo JSON o API.
+
+## Despliegue (Deploy)
+Este proyecto está completamente optimizado para ser alojado en Vercel.
+Para desplegarlo:
+
+* Sube tu repositorio a GitHub.
+* Inicia sesión en Vercel con tu cuenta de GitHub.
+* Importa el repositorio y haz clic en "Deploy". Vercel detectará automáticamente la configuración de Next.js.
+
+Guarda el archivo y haz un nuevo `git commit` y `git push` para que se actualice en tu repositorio de GitHub. 
