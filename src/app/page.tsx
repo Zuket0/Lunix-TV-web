@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
-  Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon 
+  Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
 } from "lucide-react";
 
 const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
@@ -15,6 +15,7 @@ interface CatalogItem {
   id: number;
   title: string;
   type: string; 
+  rating?: number;
   genres: string[];
   year: string;
   author: string;
@@ -174,8 +175,14 @@ function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) 
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-gray-500 font-bold">Lunix</div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-2 md:p-4">
-                   <p className="text-white font-bold text-xs md:text-sm line-clamp-2 leading-tight">{item.title}</p>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-2 md:p-4">
+                  <p className="text-white font-bold text-xs md:text-sm line-clamp-2 leading-tight mb-1">{item.title}</p>
+                  {item.rating && (
+                    <div className="flex items-center space-x-1">
+                      <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
+                      <span className="text-white text-[10px] md:text-xs font-bold">{item.rating}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </Link>
@@ -191,6 +198,7 @@ function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) 
 // ============================================================================
 export default function Home() {
   const router = useRouter();
+  const mainScrollRef = useRef<HTMLDivElement>(null);
   
   // Splash Screen
   const [showSplash, setShowSplash] = useState(true);
@@ -210,7 +218,12 @@ export default function Home() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    // Logica splash screen
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [selectedCategory]);
+
+  useEffect(() => {
     const hasSeenSplash = sessionStorage.getItem("lunix_has_seen_splash");
     if (hasSeenSplash) {
       setShowSplash(false);
@@ -283,7 +296,25 @@ export default function Home() {
     });
   })();
 
-  const heroItems = selectedCategory !== "Mi Lista" ? currentCatalogList.slice(0, 4) : [];
+  const heroItems = (() => {
+    if (selectedCategory === "Mi Lista") return [];
+
+    const heroSelection: Record<string, number[]> = {
+      "Descubrir": [6, 10, 16, 19],
+      "Películas": [1, 2, 3, 4],
+      "Series": [1001, 1002, 1003],
+      "Anime": [2001, 2002, 2003]
+    };
+
+    const targetIds = heroSelection[selectedCategory] || [];
+
+    if (targetIds.length > 0) {
+      const selected = allItems.filter(item => targetIds.includes(item.id));
+      return selected.sort((a, b) => targetIds.indexOf(a.id) - targetIds.indexOf(b.id));
+    }
+
+    return currentCatalogList.slice(0, 4);
+  })();
 
   useEffect(() => {
     if (heroItems.length === 0) return;
@@ -297,7 +328,6 @@ export default function Home() {
     catalogItem.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  // Renderizado splash screen animado
   if (showSplash) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-[#0F0F0F] text-white flex-col font-sans overflow-hidden">
@@ -346,7 +376,6 @@ export default function Home() {
         .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
       `}} />
 
-      {/* SIDEBAR LUNIX PC */}
       <aside className="w-64 bg-[#151515] flex flex-col border-r border-gray-800/50 hidden md:flex shrink-0 z-50 shadow-2xl">
         <div className="h-24 flex items-center px-8 shrink-0">
           <span className="text-white text-3xl font-extrabold tracking-tight">Lunix</span>
@@ -378,7 +407,6 @@ export default function Home() {
         </nav>
       </aside>
 
-      {/* MENU MOVIL OVERLAY */}
       {isMobileMenuOpen && (
         <div className="absolute inset-0 bg-black/70 z-[100] md:hidden" onClick={() => setIsMobileMenuOpen(false)}>
           <div className="w-64 h-full bg-[#151515] flex flex-col p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
@@ -408,7 +436,6 @@ export default function Home() {
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#0F0F0F]">
         
-        {/* CABECERA CON BUSCADOR GLOBAL */}
         <header className="absolute top-0 right-0 w-full h-24 flex items-center justify-between px-5 md:px-12 z-50 bg-gradient-to-b from-[#0F0F0F] via-[#0F0F0F]/80 to-transparent pointer-events-none">
           <div className="md:hidden flex items-center space-x-2 pointer-events-auto">
              <span className="text-white text-2xl font-extrabold">Lunix</span>
@@ -491,14 +518,28 @@ export default function Home() {
 
         ) : currentCatalogList.length > 0 ? (
           
-          <div className="flex-1 overflow-y-auto custom-scrollbar-purple pb-20 pt-20 md:pt-0">
+          <div 
+            ref={mainScrollRef}
+            className="flex-1 overflow-y-auto custom-scrollbar-purple pb-20 pt-20 md:pt-0"
+          >
             {selectedCategory !== "Mi Lista" ? (
               <>
                 {heroItems.length > 0 && (
                   <div className="relative w-full h-[60vh] md:h-[70vh] min-h-[400px] mb-12 flex items-end">
                     {heroItems.map((hero, index) => {
                       const hasDirectVideo = hero.trailerUrl || hero.videoUrl;
-                      const firstEpisodeUrl = hero.seasons?.[0]?.episodes?.[0]?.videoUrl;
+                      
+                      let firstEpisodeUrl;
+                      if (hero.seasons) {
+                        for (const season of hero.seasons) {
+                          const validEp = season.episodes?.find((ep: any) => ep.videoUrl);
+                          if (validEp) {
+                            firstEpisodeUrl = validEp.videoUrl;
+                            break;
+                          }
+                        }
+                      }
+
                       const videoSource = hasDirectVideo || firstEpisodeUrl;
                       const startAtMinute10 = !hasDirectVideo && !!firstEpisodeUrl;
                       const isActive = index === heroIndex;
@@ -522,12 +563,24 @@ export default function Home() {
                     <div className="relative z-20 px-6 md:px-12 pb-12 w-full max-w-4xl">
                       {heroItems.map((hero, index) => {
                         const isSaved = myListIds.includes(hero.id);
+                        
+                        // LIMPIEZA VISUAL: Filtramos "Anime" si estamos en la categoría Anime para no ser redundantes
+                        const displayGenres = selectedCategory === "Anime" 
+                          ? hero.genres.filter(g => g !== "Anime") 
+                          : hero.genres;
+
                         return (
                           <div 
                             key={hero.id} 
                             className={`transition-all duration-700 absolute bottom-12 left-6 md:left-12 right-6 ${index === heroIndex ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-10 pointer-events-none'}`}
                           >
-                            <div className="flex flex-wrap gap-1.5 sm:gap-2 mb-3 sm:mb-4">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
+                              {hero.rating && (
+                                <span className="flex items-center px-2 sm:px-3 py-1 rounded-full border border-yellow-500/50 text-yellow-500 text-[10px] sm:text-xs font-bold tracking-wider bg-yellow-500/10 backdrop-blur-sm">
+                                  <Star className="w-3 h-3 sm:w-4 sm:h-4 mr-1 fill-current" />
+                                  {hero.rating}
+                                </span>
+                              )}
                               {translateGenres(hero.genres).slice(0,3).map((g, i) => (
                                 <span key={i} className="px-2 sm:px-3 py-1 rounded-full border border-[#BB86FC]/50 text-[#BB86FC] text-[10px] sm:text-xs font-bold tracking-wider bg-[#BB86FC]/10 backdrop-blur-sm">
                                   {g}
@@ -535,15 +588,23 @@ export default function Home() {
                               ))}
                             </div>
                             
-                            {hero.logo ? (
-                              <div className="relative h-16 sm:h-24 md:h-32 w-48 sm:w-64 md:w-80 mb-3 sm:mb-4 drop-shadow-2xl shrink-0">
-                                <Image src={hero.logo} alt={hero.title} fill className="object-contain object-left" />
-                              </div>
-                            ) : (
-                              <h1 className="text-3xl sm:text-5xl md:text-7xl font-extrabold text-white mb-3 sm:mb-4 tracking-tight leading-tight drop-shadow-lg line-clamp-2">
+                            <div className="flex flex-row items-center gap-x-4 mb-3 sm:mb-4 max-w-full">
+                              <h1 className="text-3xl sm:text-5xl md:text-6xl font-extrabold text-white tracking-tight leading-tight drop-shadow-lg line-clamp-2 shrink">
                                 {hero.title}
                               </h1>
-                            )}
+                              
+                              {hero.logo && (
+                                <div className="relative h-12 sm:h-20 md:h-24 w-24 sm:w-36 md:w-48 drop-shadow-2xl shrink-0 hidden sm:block">
+                                  <Image 
+                                    src={hero.logo} 
+                                    alt={`Logo de ${hero.title}`} 
+                                    fill 
+                                    className="object-contain object-left" 
+                                    sizes="(max-width: 640px) 100px, 192px" 
+                                  />
+                                </div>
+                              )}
+                            </div>
 
                             <p className="text-gray-300 text-sm sm:text-lg md:text-xl line-clamp-2 sm:line-clamp-3 max-w-2xl mb-6 sm:mb-8 drop-shadow-md font-medium">
                               {hero.description}
@@ -588,7 +649,14 @@ export default function Home() {
                 <div className="flex flex-col">
                   {TARGET_GENRES.map(genreKey => {
                     const itemsInGenre = currentCatalogList.filter(item => {
-                      return item.genres && item.genres.length > 0 && item.genres[0] === genreKey;
+                      if (!item.genres || item.genres.length === 0) return false;
+                      
+                      // AGRUPACIÓN INTELIGENTE: Si es Anime y su primer género es Anime, agrupa por el segundo.
+                      if (selectedCategory === "Anime" && item.genres[0] === "Anime" && item.genres.length > 1) {
+                        return item.genres[1] === genreKey;
+                      }
+                      
+                      return item.genres[0] === genreKey;
                     });
                     
                     if (itemsInGenre.length === 0) return null; 

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
-  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings
+  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star
 } from "lucide-react";
 
 const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
@@ -27,6 +27,7 @@ interface CatalogItem {
   id: number;
   title: string;
   type: string;
+  rating?: number;
   genres: string[];
   year: string;
   author: string;
@@ -788,6 +789,12 @@ export default function DetailScreen() {
                 </div>
 
                 <div className="flex items-center space-x-3 text-sm sm:text-base text-gray-400 font-medium mb-4 shrink-0">
+                  {item.rating && (
+                    <div className="flex items-center text-white bg-white/10 px-2 py-1 rounded-md border border-white/5">
+                      <Star className="w-4 h-4 text-yellow-500 fill-yellow-500 mr-1.5" />
+                      <span className="font-bold text-sm sm:text-base">{item.rating}</span>
+                    </div>
+                  )}
                   {item.year && <span>{item.year}</span>}
                   {isMovie && movieDuration && (
                     <>
@@ -802,10 +809,12 @@ export default function DetailScreen() {
                 </p>
 
                 <div className="flex flex-wrap gap-2 md:gap-3 mb-5 md:mb-6 shrink-0">
-                  {item.genres.map(g => (
-                    <span key={g} className="px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[#BB86FC] text-[#BB86FC] text-[10px] sm:text-sm font-semibold tracking-wide bg-[#BB86FC]/5">
-                      {DICTIONARY[g] || g}
-                    </span>
+                  {item.genres
+                    .filter(g => g !== "Anime")
+                    .map(g => (
+                      <span key={g} className="px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[#BB86FC] text-[#BB86FC] text-[10px] sm:text-sm font-semibold tracking-wide bg-[#BB86FC]/5">
+                        {DICTIONARY[g] || g}
+                      </span>
                   ))}
                 </div>
 
