@@ -1,0 +1,931 @@
+"use client";
+
+import { useEffect, useState, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Image from "next/image";
+import { 
+  Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
+  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings
+} from "lucide-react";
+
+const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
+
+interface Episode {
+  id?: number; 
+  title: string;
+  videoUrl: string;
+  imageUrl: string;
+  duration?: string;
+}
+
+interface Season {
+  name: string;
+  episodes: Episode[];
+}
+
+interface CatalogItem {
+  id: number;
+  title: string;
+  type: string;
+  genres: string[];
+  year: string;
+  author: string;
+  description: string;
+  image: string;
+  logo?: string;
+  trailerUrl?: string;
+  videoUrl?: string;
+  seasons?: Season[];
+}
+
+const DICTIONARY: Record<string, string> = {
+  Action: "Acción", Adventure: "Aventura", Comedy: "Comedia", Drama: "Drama",
+  Fantasy: "Fantasía", SciFi: "Ciencia Ficción", Horror: "Terror", Romance: "Romance",
+  Mystery: "Misterio", Thriller: "Suspenso", Animation: "Animación", Family: "Familiar",
+  Crime: "Crimen", Psychological: "Psicológico", Dramedy: "Comedia Dramática",
+  DarkComedy: "Humor Negro", Indie: "Independiente", Epic: "Épica", Melodrama: "Melodrama",
+  Anime: "Anime", LiveAction: "Live Action"
+};
+
+const CATEGORIES = [
+  { id: "Discover", title: "Descubrir" }, 
+  { id: "Movies", title: "Películas" },
+  { id: "Series", title: "Series" },
+  { id: "Anime", title: "Anime" },
+  { id: "MyList", title: "Mi Lista" },
+];
+
+const translateGenres = (genres: string[]) => {
+  return genres.map(g => DICTIONARY[g] || g).join(", ");
+};
+
+const processVideoUrl = (url?: string) => {
+  if (!url) return "";
+  if (url.includes("dropbox.com")) {
+    return url.replace("www.dropbox.com", "dl.dropboxusercontent.com")
+              .replace("dropbox.com", "dl.dropboxusercontent.com")
+              .replace("dl=0", "raw=1");
+  }
+  return url;
+};
+
+const getCleanSeasonName = (seasonName: string, showTitle: string) => {
+  let clean = seasonName;
+  if (clean.toLowerCase().startsWith(showTitle.toLowerCase())) {
+    clean = clean.substring(showTitle.length).replace(/^[:\-\s]+/, '');
+  }
+  return clean;
+};
+
+const formatTime = (timeInSeconds: number) => {
+  if (isNaN(timeInSeconds)) return "00:00";
+  const h = Math.floor(timeInSeconds / 3600);
+  const m = Math.floor((timeInSeconds % 3600) / 60).toString().padStart(2, '0');
+  const s = Math.floor(timeInSeconds % 60).toString().padStart(2, '0');
+  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
+};
+
+const formatMovieDuration = (timeInSeconds: number) => {
+  if (isNaN(timeInSeconds) || timeInSeconds === 0) return "";
+  const h = Math.floor(timeInSeconds / 3600);
+  const m = Math.floor((timeInSeconds % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+};
+
+// ============================================================================
+// LUNIX PLAYER
+// ============================================================================
+function LunixPlayer({ 
+  episode, 
+  item, 
+  onClose, 
+  onNextEpisode 
+}: { 
+  episode: Episode; 
+  item: CatalogItem; 
+  onClose: () => void;
+  onNextEpisode: (ep: Episode) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [showUI, setShowUI] = useState(true);
+  
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+
+  const allEpisodes = item.seasons?.flatMap(s => s.episodes) || [];
+  const currentIndex = allEpisodes.findIndex(e => e.videoUrl === episode.videoUrl);
+  const nextEpisode = currentIndex >= 0 && currentIndex < allEpisodes.length - 1 ? allEpisodes[currentIndex + 1] : null;
+
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play();
+      setIsPlaying(true);
+    } else {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
+
+  useEffect(() => {
+    let timeout: NodeJS.Timeout;
+    
+    const resetUI = () => {
+      setShowUI(true);
+      clearTimeout(timeout);
+      timeout = setTimeout(() => setShowUI(false), 3000);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      resetUI();
+      if (e.code === 'Space') {
+        e.preventDefault(); 
+        togglePlay();
+      }
+    };
+    
+    resetUI();
+    window.addEventListener("mousemove", resetUI);
+    window.addEventListener("keydown", handleKeyDown);
+    
+    return () => {
+      window.removeEventListener("mousemove", resetUI);
+      window.removeEventListener("keydown", handleKeyDown);
+      clearTimeout(timeout);
+    };
+  
+  }, []);
+
+  const skip = (seconds: number) => {
+    if (videoRef.current) videoRef.current.currentTime += seconds;
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const time = Number(e.target.value);
+    if (videoRef.current) videoRef.current.currentTime = time;
+    setCurrentTime(time);
+  };
+
+  const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newVolume = parseFloat(e.target.value);
+    setVolume(newVolume);
+    setIsMuted(newVolume === 0);
+    if (videoRef.current) {
+      videoRef.current.volume = newVolume;
+      videoRef.current.muted = newVolume === 0;
+    }
+  };
+
+  const toggleMute = () => {
+    const newMuted = !isMuted;
+    setIsMuted(newMuted);
+    if (videoRef.current) {
+      videoRef.current.muted = newMuted;
+      if (!newMuted && volume === 0) {
+        setVolume(0.5);
+        videoRef.current.volume = 0.5;
+      }
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      containerRef.current?.requestFullscreen().catch(err => console.error(err));
+    } else {
+      document.exitFullscreen();
+    }
+  };
+
+  const progressPercentage = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const volumePercentage = isMuted ? 0 : volume * 100;
+
+  return (
+    <div ref={containerRef} className={`fixed inset-0 z-[100] bg-black ${showUI ? "cursor-default" : "cursor-none"}`}>
+      
+      <style dangerouslySetInnerHTML={{__html: `
+        .netflix-slider { -webkit-appearance: none; appearance: none; background: transparent; }
+        .netflix-slider::-webkit-slider-thumb { -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%; background: #BB86FC; cursor: pointer; transition: transform 0.1s; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
+        .netflix-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
+      `}} />
+
+      <video 
+        ref={videoRef}
+        src={processVideoUrl(episode.videoUrl)}
+        className="w-full h-full object-contain"
+        autoPlay
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+      />
+
+      <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
+        <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center space-x-4 sm:space-x-6">
+            <button onClick={onClose} className="text-white hover:text-[#BB86FC] transition-colors p-2 bg-black/40 rounded-full hover:bg-black/60">
+              <ArrowLeft className="w-6 h-6 sm:w-8 sm:h-8" />
+            </button>
+            <h2 className="text-white text-xl md:text-3xl font-extrabold tracking-tight drop-shadow-md line-clamp-1">{episode.title}</h2>
+          </div>
+          {item.logo && (
+            <div className="relative h-12 sm:h-16 w-24 sm:w-40 shrink-0 drop-shadow-lg">
+              <Image src={item.logo} alt="Logo" fill className="object-contain object-right" sizes="(max-width: 640px) 100px, 160px" />
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 w-full flex items-center justify-center cursor-pointer" onClick={togglePlay}>
+          <div className="flex items-center justify-center space-x-6 sm:space-x-12 cursor-default" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => skip(-5)} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+              <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8" />
+            </button>
+            <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-3 sm:p-4 rounded-full">
+              {isPlaying ? <Pause className="w-9 h-9 sm:w-12 sm:h-12 fill-current" /> : <Play className="w-9 h-9 sm:w-12 sm:h-12 fill-current" />}
+            </button>
+            <button onClick={() => skip(10)} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+              <RotateCw className="w-7 h-7 sm:w-8 sm:h-8" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col p-4 sm:p-8 bg-gradient-to-t from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
+          <input 
+            type="range" min={0} max={duration || 100} value={currentTime} onChange={handleSeek}
+            className="netflix-slider w-full h-1 rounded-lg cursor-pointer transition-all hover:h-1.5 outline-none mb-3 sm:mb-4"
+            style={{ background: `linear-gradient(to right, #BB86FC ${progressPercentage}%, #4B5563 ${progressPercentage}%)` }}
+          />
+          
+          <div className="flex items-center justify-between px-1 sm:px-2">
+            <div className="flex items-center space-x-4 sm:space-x-6">
+              <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] transition-colors">
+                {isPlaying ? <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" /> : <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />}
+              </button>
+
+              <div className="group flex items-center h-full">
+                <button onClick={toggleMute} className="text-white hover:text-[#BB86FC] transition-colors p-1.5 sm:p-2 -ml-1 sm:-ml-2">
+                  {isMuted || volume === 0 ? <VolumeX className="w-6 h-6 sm:w-7 sm:h-7" /> : <Volume2 className="w-6 h-6 sm:w-7 sm:h-7" />}
+                </button>
+                <div className="w-0 opacity-0 overflow-hidden group-hover:w-20 sm:group-hover:w-24 group-hover:opacity-100 group-hover:ml-1 transition-all duration-300 ease-in-out flex items-center">
+                  <input
+                    type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume} onChange={handleVolumeChange}
+                    className="netflix-slider w-full h-1 sm:h-1.5 rounded-lg cursor-pointer outline-none"
+                    style={{ background: `linear-gradient(to right, #BB86FC ${volumePercentage}%, #4B5563 ${volumePercentage}%)` }}
+                  />
+                </div>
+              </div>
+              <span className="text-white font-medium text-sm sm:text-lg tracking-wider">{formatTime(currentTime)}</span>
+            </div>
+
+            <div className="flex items-center space-x-4 sm:space-x-6">
+              {nextEpisode && (
+                <button onClick={() => onNextEpisode(nextEpisode)} className="text-white hover:text-[#BB86FC] transition-colors flex items-center group">
+                  <SkipForward className="w-6 h-6 sm:w-7 sm:h-7 md:mr-2 group-hover:scale-110 transition-transform" />
+                  <span className="font-bold text-lg hidden md:block">Siguiente</span>
+                </button>
+              )}
+              <span className="text-gray-400 font-medium text-sm sm:text-lg tracking-wider border-l border-gray-600 pl-4 sm:pl-6">{formatTime(duration)}</span>
+              
+              <div className="relative group/speed flex items-center">
+                <button className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2">
+                  <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
+                </button>
+                <div className="absolute bottom-full right-1/2 translate-x-1/2 mb-4 opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl">
+                  {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
+                    <button
+                      key={rate}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPlaybackSpeed(rate);
+                      }}
+                      className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                    >
+                      {rate}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2">
+                <Maximize className="w-5 h-5 sm:w-6 sm:h-6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// LUNIX TRAILER PLAYER MINI
+// ============================================================================
+function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, posterUrl: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [showUI, setShowUI] = useState(false);
+
+  const [volume, setVolume] = useState(0);
+  const [isMuted, setIsMuted] = useState(true);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (videoRef.current.paused) {
+      videoRef.current.play();
+      setIsPlaying(true);
+    } else {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
+
+  useEffect(() => {
+    let timeout: NodeJS.Timeout;
+    const resetUI = () => {
+      setShowUI(true);
+      clearTimeout(timeout);
+      timeout = setTimeout(() => setShowUI(false), 3000);
+    };
+    resetUI();
+    const container = containerRef.current;
+    if (container) {
+      container.addEventListener("mousemove", resetUI);
+      container.addEventListener("mouseleave", () => setShowUI(false));
+    }
+    return () => {
+      if (container) {
+        container.removeEventListener("mousemove", resetUI);
+        container.removeEventListener("mouseleave", () => setShowUI(false));
+      }
+      clearTimeout(timeout);
+    };
+  }, []);
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const time = Number(e.target.value);
+    if (videoRef.current) videoRef.current.currentTime = time;
+    setCurrentTime(time);
+  };
+
+  const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newVolume = parseFloat(e.target.value);
+    setVolume(newVolume);
+    setIsMuted(newVolume === 0);
+    if (videoRef.current) {
+      videoRef.current.volume = newVolume;
+      videoRef.current.muted = newVolume === 0;
+    }
+  };
+
+  const toggleMute = () => {
+    const newMuted = !isMuted;
+    setIsMuted(newMuted);
+    if (videoRef.current) {
+      videoRef.current.muted = newMuted;
+      if (!newMuted && volume === 0) {
+        setVolume(0.5);
+        videoRef.current.volume = 0.5;
+      } else if (newMuted) {
+        videoRef.current.volume = 0;
+      } else {
+         videoRef.current.volume = volume;
+      }
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      containerRef.current?.requestFullscreen().catch(err => console.error(err));
+    } else {
+      document.exitFullscreen();
+    }
+  };
+
+  const progressPercentage = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const volumePercentage = isMuted ? 0 : volume * 100;
+
+  return (
+    <div ref={containerRef} className="relative w-full h-full bg-black overflow-hidden group">
+      <style dangerouslySetInnerHTML={{__html: `
+        .mini-slider { -webkit-appearance: none; appearance: none; background: transparent; }
+        .mini-slider::-webkit-slider-thumb { -webkit-appearance: none; height: 12px; width: 12px; border-radius: 50%; background: #BB86FC; cursor: pointer; transition: transform 0.1s; }
+        .mini-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
+      `}} />
+
+      <video
+        ref={videoRef}
+        src={processVideoUrl(trailerUrl)}
+        poster={posterUrl}
+        className="w-full h-full object-cover"
+        autoPlay
+        muted
+        loop
+        playsInline
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onClick={togglePlay}
+      />
+
+      <div className={`absolute inset-0 flex flex-col justify-end transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
+        <div className="flex flex-col p-3 sm:p-4 bg-gradient-to-t from-black/90 to-transparent">
+          <input
+            type="range" min={0} max={duration || 100} value={currentTime} onChange={handleSeek}
+            className="mini-slider w-full h-1 rounded-lg cursor-pointer transition-all hover:h-1.5 outline-none mb-2"
+            style={{ background: `linear-gradient(to right, #BB86FC ${progressPercentage}%, #4B5563 ${progressPercentage}%)` }}
+          />
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-3 sm:space-x-4">
+              <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] transition-colors">
+                {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
+              </button>
+
+              <div className="group/vol flex items-center">
+                <button onClick={toggleMute} className="text-white hover:text-[#BB86FC] transition-colors">
+                  {isMuted || volume === 0 ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                </button>
+                <div className="w-0 opacity-0 overflow-hidden group-hover/vol:w-16 group-hover/vol:opacity-100 group-hover/vol:ml-2 transition-all duration-300 ease-in-out flex items-center">
+                  <input
+                    type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume} onChange={handleVolumeChange}
+                    className="mini-slider w-full h-1 rounded-lg cursor-pointer outline-none"
+                    style={{ background: `linear-gradient(to right, #BB86FC ${volumePercentage}%, #4B5563 ${volumePercentage}%)` }}
+                  />
+                </div>
+              </div>
+              <span className="text-white font-medium text-xs sm:text-sm tracking-wider">{formatTime(currentTime)} / {formatTime(duration)}</span>
+            </div>
+
+            <div className="flex items-center space-x-3">
+              <div className="relative group/speed flex items-center">
+                <button className="text-white hover:text-[#BB86FC] transition-colors">
+                  <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+                <div className="absolute bottom-full right-1/2 translate-x-1/2 mb-4 opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl">
+                  {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
+                    <button
+                      key={rate}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPlaybackSpeed(rate);
+                      }}
+                      className={`px-4 py-2 sm:py-3 text-xs sm:text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                    >
+                      {rate}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              
+              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors">
+                <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Tarjeta de Episodio
+// ============================================================================
+function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () => void }) {
+  const [duration, setDuration] = useState<string | null>(episode.duration || null);
+  const [loading, setLoading] = useState(!episode.duration);
+
+  useEffect(() => {
+    if (episode.duration || !episode.videoUrl) {
+      setLoading(false);
+      return;
+    }
+    const fallbackTimer = setTimeout(() => setLoading(false), 2500);
+    const vid = document.createElement("video");
+    vid.src = processVideoUrl(episode.videoUrl);
+    vid.preload = "metadata";
+    vid.onloadedmetadata = () => {
+      clearTimeout(fallbackTimer);
+      if (vid.duration && vid.duration !== Infinity) {
+        const minutes = Math.floor(vid.duration / 60);
+        setDuration(`${minutes}m`);
+      }
+      setLoading(false);
+    };
+    vid.onerror = () => {
+      clearTimeout(fallbackTimer);
+      setLoading(false);
+    };
+  }, [episode]);
+
+  return (
+    <div onClick={onClick} className="group relative z-0 hover:z-20 flex flex-row sm:flex-col bg-transparent sm:bg-[#1E1E1E] rounded-none sm:rounded-xl overflow-hidden shadow-none sm:shadow-lg border-b border-gray-800/50 sm:border-2 sm:border-transparent sm:hover:border-[#BB86FC] sm:hover:scale-105 transition-all duration-300 cursor-pointer shrink-0 py-3 sm:py-0">
+      <div className="relative aspect-video w-36 sm:w-full bg-gray-800 shrink-0 rounded-lg sm:rounded-none overflow-hidden">
+        {episode.imageUrl ? (
+          <Image src={episode.imageUrl} alt={episode.title} fill className="object-cover" sizes="(max-width: 640px) 150px, 320px" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-gray-700 font-bold text-xl sm:text-3xl">Lunix</div>
+        )}
+        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300">
+          <div className="p-1.5 sm:p-3 bg-[#BB86FC] rounded-full shadow-lg scale-75 group-hover:scale-100 transition-transform duration-300">
+            <Play className="w-4 h-4 sm:w-6 sm:h-6 text-black fill-black" />
+          </div>
+        </div>
+        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center">
+          {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
+        </div>
+      </div>
+      <div className="pl-4 sm:p-4 flex flex-col flex-1 justify-center sm:justify-between bg-transparent sm:bg-[#1E1E1E]">
+        <h4 className="text-white text-sm sm:text-base font-semibold group-hover:text-[#BB86FC] transition-colors line-clamp-2">{episode.title}</h4>
+        <div className="flex items-center text-[10px] sm:text-xs text-gray-400 sm:text-gray-500 mt-1 sm:mt-3 shrink-0"><span>Subtitulado</span></div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// PANTALLA DETALLES
+// ============================================================================
+export default function DetailScreen() {
+  const params = useParams();
+  const router = useRouter();
+  const idParam = params.id as string;
+
+  const [item, setItem] = useState<CatalogItem | null>(null);
+  const [allCatalog, setAllCatalog] = useState<CatalogItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
+  const [myListIds, setMyListIds] = useState<number[]>([]);
+  const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
+  const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
+  const [movieDuration, setMovieDuration] = useState<string | null>(null);
+
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    async function fetchItemDetails() {
+      try {
+        setIsLoading(true);
+        const response = await fetch(JSON_URL);
+        if (!response.ok) throw new Error("Error al conectar con la base de datos.");
+        const data = await response.json();
+        
+        setAllCatalog(data); 
+        const foundItem = data.find((i: CatalogItem) => i.id.toString() === idParam);
+        if (foundItem) setItem(foundItem);
+        else setError("Contenido no encontrado.");
+      } catch (err) {
+        setError("Error al cargar los detalles.");
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    fetchItemDetails();
+
+    const savedList = localStorage.getItem("lunix_mylist");
+    if (savedList) setMyListIds(JSON.parse(savedList));
+  }, [idParam]);
+
+  useEffect(() => {
+    if (item && (item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula") && item.videoUrl) {
+      const vid = document.createElement("video");
+      vid.src = processVideoUrl(item.videoUrl);
+      vid.preload = "metadata";
+      vid.onloadedmetadata = () => {
+        if (vid.duration && vid.duration !== Infinity) {
+          setMovieDuration(formatMovieDuration(vid.duration));
+        }
+      };
+    }
+  }, [item]);
+
+  const toggleMyList = () => {
+    if (!item) return;
+    const newIds = myListIds.includes(item.id) 
+      ? myListIds.filter(i => i !== item.id)
+      : [...myListIds, item.id];
+    setMyListIds(newIds);
+    localStorage.setItem("lunix_mylist", JSON.stringify(newIds));
+  };
+
+  const searchResults = allCatalog.filter(catalogItem => 
+    catalogItem.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0F0F0F] text-white">
+        <Loader2 className="animate-spin w-12 h-12 text-[#BB86FC]" />
+      </div>
+    );
+  }
+
+  if (error || !item) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#0F0F0F] text-white p-6">
+        <AlertTriangle className="w-12 h-12 sm:w-16 sm:h-16 mb-4 sm:mb-6 text-[#BB86FC]/50" />
+        <h1 className="text-2xl font-bold">Ups...</h1>
+        <p className="text-gray-400 text-center max-w-md">{error}</p>
+        <button onClick={() => router.back()} className="mt-8 px-8 py-3 bg-[#BB86FC] rounded-full text-black font-extrabold hover:scale-105 transition-transform">
+          Volver a Inicio
+        </button>
+      </div>
+    );
+  }
+
+  const isMovie = item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula";
+  const isSaved = myListIds.includes(item.id);
+
+  return (
+    <>
+      {playingEpisode && (
+        <LunixPlayer 
+          episode={playingEpisode} 
+          item={item} 
+          onClose={() => setPlayingEpisode(null)} 
+          onNextEpisode={(ep) => setPlayingEpisode(ep)} 
+        />
+      )}
+
+      {isMobileMenuOpen && (
+        <div className="absolute inset-0 bg-black/70 z-[100] md:hidden" onClick={() => setIsMobileMenuOpen(false)}>
+          <div className="w-64 h-full bg-[#151515] flex flex-col p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-8">
+              <div className="text-2xl font-extrabold">LunixTV</div>
+              <button onClick={() => setIsMobileMenuOpen(false)}><X className="w-6 h-6 text-gray-400"/></button>
+            </div>
+            {CATEGORIES.map((category) => {
+              return (
+                <button
+                  key={category.id}
+                  onClick={() => { router.push('/'); setIsMobileMenuOpen(false); }}
+                  className="w-full flex items-center space-x-4 p-3 rounded-lg text-gray-400"
+                >
+                  <span>{category.title}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="h-screen bg-[#0F0F0F] text-white flex flex-col font-sans overflow-hidden relative">
+        
+        <style dangerouslySetInnerHTML={{__html: `
+          .custom-scrollbar-purple::-webkit-scrollbar { width: 6px; }
+          .custom-scrollbar-purple::-webkit-scrollbar-track { background: transparent; border-radius: 10px; margin-block: 5px; }
+          .custom-scrollbar-purple::-webkit-scrollbar-thumb { background-color: #333; border-radius: 10px; }
+          .custom-scrollbar-purple::-webkit-scrollbar-thumb:hover { background-color: #BB86FC; }
+        `}} />
+
+        <header className="h-20 sm:h-24 flex items-center justify-between px-5 md:px-12 shrink-0 border-b border-gray-800/30">
+          <div className="flex items-center space-x-4 sm:space-x-6">
+            <button 
+              onClick={() => selectedSeason ? setSelectedSeason(null) : router.back()} 
+              className="p-2 sm:p-3 bg-[#1E1E1E] rounded-full hover:bg-[#BB86FC] hover:text-black transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+            </button>
+            <div className="flex items-center space-x-2">
+               <span className="text-white text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight">Lunix</span>
+               <span className="text-[#BB86FC] text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight">TV</span>
+            </div>
+          </div>
+          
+          <div className="relative flex items-center space-x-3">
+            <div className={`relative flex items-center transition-all duration-300 overflow-hidden ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC]' : 'w-10 sm:w-12 bg-transparent border border-transparent'}`}>
+              {isSearchOpen ? (
+                 <>
+                   <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-gray-400 ml-3 sm:ml-4 shrink-0" />
+                   <input
+                     type="text" autoFocus placeholder="Buscar..." value={searchQuery}
+                     onChange={(e) => setSearchQuery(e.target.value)}
+                     className="bg-transparent text-white w-full px-2 sm:px-3 py-2 sm:py-3 outline-none text-xs sm:text-sm placeholder-gray-500"
+                   />
+                   <button onClick={() => { setIsSearchOpen(false); setSearchQuery(""); }} className="p-2 sm:p-3 hover:text-[#BB86FC] text-gray-400 shrink-0">
+                     <X className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+                   </button>
+                 </>
+              ) : (
+                <button onClick={() => setIsSearchOpen(true)} className="p-2 sm:p-3 bg-[#1E1E1E] rounded-full hover:bg-white/10 transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700">
+                  <Search className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-white" />
+                </button>
+              )}
+            </div>
+            <button 
+              onClick={() => setIsMobileMenuOpen(true)} 
+              className="p-2 sm:p-3 bg-black/40 backdrop-blur-md rounded-full hover:bg-[#BB86FC] hover:text-black transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700 md:hidden"
+            >
+              <MenuIcon className="w-5 h-5 sm:w-[22px] sm:h-[22px]" />
+            </button>
+          </div>
+        </header>
+
+        {isSearchOpen && searchQuery.trim() !== "" && (
+          <div className="absolute top-20 right-6 md:right-10 w-72 md:w-96 bg-[#151515] border border-gray-800 rounded-xl shadow-2xl overflow-hidden z-50 max-h-[60vh] overflow-y-auto custom-scrollbar-purple flex flex-col pointer-events-auto">
+            {searchResults.length > 0 ? (
+              searchResults.map(result => (
+                <button 
+                  key={result.id}
+                  onClick={() => { setIsSearchOpen(false); setSearchQuery(""); router.push(`/detail/${result.id}`); }}
+                  className="flex items-center space-x-4 p-3 hover:bg-[#252525] transition-colors border-b border-gray-800/50 text-left w-full"
+                >
+                  <div className="relative h-16 w-12 shrink-0 bg-gray-800 rounded-md overflow-hidden">
+                    {result.image && <Image src={result.image} alt={result.title} fill className="object-cover" sizes="48px" />}
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-white font-bold text-sm line-clamp-1">{result.title}</span>
+                    <span className="text-gray-400 text-xs mt-1 capitalize">{result.type === 'movie' ? 'Película' : result.type} • {result.year}</span>
+                  </div>
+                </button>
+              ))
+            ) : (
+              <div className="p-6 text-center text-gray-500 text-sm">No se encontraron resultados para "{searchQuery}"</div>
+            )}
+          </div>
+        )}
+
+        <main className="flex-1 flex overflow-hidden">
+          <div className="w-full max-w-[1700px] mx-auto flex flex-col lg:flex-row h-full">
+            
+            {!selectedSeason && (
+              <div className="w-full h-1/2 lg:w-1/2 lg:h-full flex flex-col overflow-y-auto pr-2 md:pr-8 pl-5 md:pl-12 pt-6 lg:pt-16 pb-6 lg:pb-12 custom-scrollbar-purple border-b lg:border-b-0 lg:border-r border-gray-800/50 shrink-0">
+                
+                <div className="flex flex-row items-center justify-between gap-4 mb-4 md:mb-6 w-full shrink-0">
+                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold leading-tight tracking-tight line-clamp-2">{item.title}</h1>
+                  {item.logo && (
+                    <div className="relative h-16 sm:h-20 md:h-28 w-32 sm:w-40 md:w-56 shrink-0">
+                      <Image src={item.logo} alt="Logo" fill className="object-contain object-right" sizes="(max-width: 640px) 120px, 240px" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center space-x-3 text-sm sm:text-base text-gray-400 font-medium mb-4 shrink-0">
+                  {item.year && <span>{item.year}</span>}
+                  {isMovie && movieDuration && (
+                    <>
+                      <span>•</span>
+                      <span>{movieDuration}</span>
+                    </>
+                  )}
+                </div>
+
+                <p className="text-sm sm:text-base text-gray-400 font-medium mb-4 md:mb-5 shrink-0">
+                  Director / Autor: <span className="text-gray-200">{item.author}</span>
+                </p>
+
+                <div className="flex flex-wrap gap-2 md:gap-3 mb-5 md:mb-6 shrink-0">
+                  {item.genres.map(g => (
+                    <span key={g} className="px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[#BB86FC] text-[#BB86FC] text-[10px] sm:text-sm font-semibold tracking-wide bg-[#BB86FC]/5">
+                      {DICTIONARY[g] || g}
+                    </span>
+                  ))}
+                </div>
+
+                <p className="text-gray-300 text-sm sm:text-base md:text-lg leading-relaxed text-justify mb-6 md:mb-8 max-w-3xl shrink font-medium">
+                  {item.description}
+                </p>
+
+                <div className="flex items-center space-x-3 sm:space-x-4 py-2 pl-1 shrink-0 pb-4">
+                  <button 
+                    onClick={() => {
+                      if (isMovie && item.videoUrl) {
+                        setPlayingEpisode({
+                          title: item.title,
+                          videoUrl: item.videoUrl,
+                          imageUrl: item.image
+                        });
+                      } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
+                        setPlayingEpisode(item.seasons[0].episodes[0]);
+                      }
+                    }}
+                    className="h-10 sm:h-14 px-6 sm:px-8 rounded-full bg-[#BB86FC] text-black font-extrabold text-sm sm:text-lg flex items-center hover:scale-105 transition-transform duration-300"
+                  >
+                    <Play className="w-5 h-5 sm:w-6 sm:h-6 mr-1.5 sm:mr-2 fill-current" />
+                    Reproducir
+                  </button>
+
+                  <button 
+                    onClick={toggleMyList}
+                    className={`group h-10 sm:h-14 w-10 sm:w-14 rounded-full flex items-center justify-center transition-all duration-300 border-2 ${
+                      isSaved ? "bg-[#1E1E1E] border-transparent text-[#BB86FC]" : "bg-transparent border-white hover:bg-white text-white hover:text-black"
+                    }`}
+                  >
+                    {isSaved ? <Check className="w-6 h-6 sm:w-7 sm:h-7 text-[#BB86FC]" /> : <Plus className="w-6 h-6 sm:w-7 sm:h-7 text-current" />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className={`w-full flex flex-col overflow-y-auto overflow-x-hidden pt-6 lg:pt-12 pb-10 lg:pb-12 custom-scrollbar-purple ${selectedSeason ? "h-full lg:w-full lg:border-r-0" : "h-1/2 lg:h-full lg:w-1/2"}`}>
+              
+              {isMovie && (
+                <div className="flex flex-col w-full shrink-0 px-5 md:px-10">
+                  <h3 className="text-gray-400 text-xs sm:text-sm font-bold tracking-widest uppercase mb-3 md:mb-4 pl-2 shrink-0">
+                    Tráiler Oficial
+                  </h3>
+                  
+                  <div className="w-full aspect-video bg-[#0a0a0a] rounded-xl sm:rounded-3xl overflow-hidden relative shadow-2xl border-2 sm:border-4 border-gray-800/50 shrink-0">
+                    {item.trailerUrl ? (
+                      <LunixTrailerPlayer trailerUrl={item.trailerUrl} posterUrl={item.image} />
+                    ) : (
+                      <Image src={item.image} alt={item.title} fill className="object-cover opacity-60" sizes="(max-width: 1024px) 100vw, 50vw" />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!isMovie && !selectedSeason && (
+                <div className="flex flex-col w-full h-full overflow-y-auto custom-scrollbar-purple px-5 md:px-10">
+                  {item.seasons?.map((season, index) => {
+                    const cleanTitle = getCleanSeasonName(season.name, item.title);
+                    return (
+                      <button
+                        key={index}
+                        onClick={() => setSelectedSeason(season)}
+                        className="group w-full flex items-center justify-between py-4 md:py-6 px-3 md:px-4 border-b border-gray-800/80 hover:bg-[#1E1E1E] transition-colors text-left rounded-lg shrink-0"
+                      >
+                        <span className="text-white font-extrabold text-lg sm:text-2xl group-hover:text-[#BB86FC] transition-colors">{cleanTitle}</span>
+                        <span className="text-gray-400 text-xs sm:text-base group-hover:text-white transition-colors">{season.episodes?.length || 0} episodios</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {selectedSeason && (
+                <div className="flex flex-col w-full h-full relative">
+                  
+                  <div className="sticky top-0 z-50 bg-[#0F0F0F] flex items-center justify-between border-b border-gray-800/50 pt-2 sm:pt-4 pb-4 sm:pb-6 mb-4 sm:mb-6 shrink-0 w-full px-5 md:px-10">
+                    <div className="absolute -top-32 left-0 right-0 h-32 bg-[#0F0F0F] pointer-events-none"></div>
+                    
+                    <div className="flex items-center flex-wrap gap-x-4 sm:gap-x-6 gap-y-1 sm:gap-y-2 relative z-10">
+                      <span className="text-white font-extrabold text-2xl sm:text-4xl leading-tight">
+                        {item.title}: {getCleanSeasonName(selectedSeason.name, item.title)}
+                      </span>
+                      <span className="text-gray-400 font-medium text-lg sm:text-xl border-l border-gray-700 pl-4 sm:pl-6">
+                        {selectedSeason.episodes?.length || 0} episodios
+                      </span>
+                    </div>
+
+                    {item.logo && (
+                      <div className="relative h-16 sm:h-24 w-36 sm:w-56 shrink-0 hidden md:block relative z-10 ml-4">
+                        <Image src={item.logo} alt="Logo" fill className="object-contain object-right" sizes="(max-width: 640px) 150px, 240px" />
+                      </div>
+                    )}
+                  </div>
+
+                  {(!selectedSeason.episodes || selectedSeason.episodes.length === 0) ? (
+                    <div className="flex flex-col items-center justify-center py-16 md:py-24 bg-[#151515] rounded-3xl border border-gray-800/50 shadow-inner h-full shrink-0 mx-5 md:mx-10">
+                      <AlertTriangle className="w-12 h-12 sm:w-16 sm:h-16 mb-4 sm:mb-6 text-[#BB86FC]/50" />
+                      <h3 className="text-2xl sm:text-3xl font-bold text-gray-300 mb-2 sm:mb-3 text-center">Aún no hay episodios</h3>
+                      <p className="text-center max-w-md text-gray-500 text-sm sm:text-lg px-4">Próximamente estaremos añadiendo el contenido de esta temporada. ¡Vuelve pronto!</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-4 md:gap-6 px-4 sm:px-5 md:px-10 pb-6 shrink-0">
+                      {selectedSeason.episodes?.map((episode, epIndex) => (
+                        <EpisodeItemCard 
+                          key={episode.videoUrl || epIndex.toString()} 
+                          episode={episode} 
+                          onClick={() => setPlayingEpisode(episode)} 
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+            </div>
+          </div>
+        </main>
+      </div>
+    </>
+  );
+}
