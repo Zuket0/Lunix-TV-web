@@ -140,10 +140,48 @@ function LunixPlayer({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const previousVolume = useRef(1);
+
+  // --- TOAST ---
+  const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
+  const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string}>({show: false, type: 'forward', text: ''});
+  
+  const volTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const skipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const triggerVolToast = (exactVolume: number) => {
+    setVolToastData({ show: true, value: Math.round(exactVolume * 100) });
+    if (volTimeoutRef.current) clearTimeout(volTimeoutRef.current);
+    volTimeoutRef.current = setTimeout(() => setVolToastData(prev => ({...prev, show: false})), 1500);
+  };
+
+  const triggerSkipToast = (type: 'forward' | 'backward', text: string) => {
+    setSkipToast({ show: true, type, text });
+    if (skipTimeoutRef.current) clearTimeout(skipTimeoutRef.current);
+    skipTimeoutRef.current = setTimeout(() => setSkipToast(prev => ({ ...prev, show: false })), 800);
+  };
 
   const allEpisodes = item.seasons?.flatMap(s => s.episodes) || [];
   const currentIndex = allEpisodes.findIndex(e => e.videoUrl === episode.videoUrl);
   const nextEpisode = currentIndex >= 0 && currentIndex < allEpisodes.length - 1 ? allEpisodes[currentIndex + 1] : null;
+
+  const hasAutoSkipped = useRef(false);
+
+  useEffect(() => {
+    hasAutoSkipped.current = false;
+    setCurrentTime(0);
+    setDuration(0);
+  }, [episode.videoUrl]);
+
+  const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
+  const showNextEpisodeUI = nextEpisode && timeLeft <= 15 && timeLeft > 0;
+
+  useEffect(() => {
+    if (duration > 0 && timeLeft <= 1 && nextEpisode && !hasAutoSkipped.current) {
+      hasAutoSkipped.current = true;
+      onNextEpisode(nextEpisode);
+    }
+  }, [timeLeft, duration, nextEpisode, onNextEpisode]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -173,10 +211,53 @@ function LunixPlayer({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      
       resetUI();
-      if (e.code === 'Space') {
-        e.preventDefault(); 
-        togglePlay();
+      
+      switch(e.code) {
+        case 'Space':
+        case 'KeyK':
+          e.preventDefault(); 
+          togglePlay();
+          break;
+        case 'KeyF':
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        case 'KeyM':
+          e.preventDefault();
+          toggleMute();
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          skip(10);
+          triggerSkipToast('forward', '+10s');
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          skip(-5);
+          triggerSkipToast('backward', '-5s');
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          {
+            const newVol = Math.min(1, volume + 0.05);
+            setVolume(newVol);
+            if (videoRef.current) videoRef.current.volume = newVol;
+            if (isMuted && newVol > 0) setIsMuted(false);
+            triggerVolToast(newVol);
+          }
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          {
+            const newVol = Math.max(0, volume - 0.05);
+            setVolume(newVol);
+            if (videoRef.current) videoRef.current.volume = newVol;
+            if (newVol === 0) setIsMuted(true);
+            triggerVolToast(newVol);
+          }
+          break;
       }
     };
     
@@ -190,7 +271,8 @@ function LunixPlayer({
       clearTimeout(timeout);
     };
   
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMuted, volume]);
 
   const skip = (seconds: number) => {
     if (videoRef.current) videoRef.current.currentTime += seconds;
@@ -206,6 +288,8 @@ function LunixPlayer({
     const newVolume = parseFloat(e.target.value);
     setVolume(newVolume);
     setIsMuted(newVolume === 0);
+    if (newVolume > 0) previousVolume.current = newVolume;
+    
     if (videoRef.current) {
       videoRef.current.volume = newVolume;
       videoRef.current.muted = newVolume === 0;
@@ -213,14 +297,22 @@ function LunixPlayer({
   };
 
   const toggleMute = () => {
-    const newMuted = !isMuted;
-    setIsMuted(newMuted);
-    if (videoRef.current) {
-      videoRef.current.muted = newMuted;
-      if (!newMuted && volume === 0) {
-        setVolume(0.5);
-        videoRef.current.volume = 0.5;
-      }
+    if (!videoRef.current) return;
+    
+    if (isMuted) {
+      setIsMuted(false);
+      const newVol = previousVolume.current === 0 ? 0.5 : previousVolume.current;
+      setVolume(newVol);
+      videoRef.current.muted = false;
+      videoRef.current.volume = newVol;
+      triggerVolToast(newVol);
+    } else {
+      previousVolume.current = volume;
+      setIsMuted(true);
+      setVolume(0);
+      videoRef.current.muted = true;
+      videoRef.current.volume = 0;
+      triggerVolToast(0);
     }
   };
 
@@ -244,7 +336,7 @@ function LunixPlayer({
         .netflix-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
       `}} />
 
-<video 
+      <video 
         ref={videoRef}
         src={processVideoUrl(episode.videoUrl)}
         className="w-full h-full object-contain"
@@ -259,7 +351,6 @@ function LunixPlayer({
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration);
           
-          // LEER EL PROGRESO GUARDADO Y REANUDAR
           const savedData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
           const progress = savedData[episode.videoUrl];
           
@@ -274,6 +365,42 @@ function LunixPlayer({
           saveVideoProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
         }}
       />
+
+      {/* Animación Retroceder */}
+      <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+        <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
+          <RotateCcw className="w-10 h-10 text-white mb-1" />
+          <span className="text-white font-extrabold text-lg">{skipToast.text}</span>
+        </div>
+      </div>
+
+      {/* Animación Adelantar */}
+      <div className={`absolute top-0 bottom-0 right-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'forward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+        <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
+          <RotateCw className="w-10 h-10 text-white mb-1" />
+          <span className="text-white font-extrabold text-lg">{skipToast.text}</span>
+        </div>
+      </div>
+
+      {/* Siguiente Episodio */}
+      {showNextEpisodeUI && (
+        <div className="absolute bottom-28 sm:bottom-32 right-6 sm:right-12 z-50 flex flex-col items-end animate-in fade-in duration-300">
+          <span className="text-white font-bold text-sm sm:text-base mb-3 shadow-black drop-shadow-lg bg-black/60 px-4 py-1.5 rounded-full backdrop-blur-md border border-gray-700">
+            El próximo episodio comienza en {timeLeft}...
+          </span>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              hasAutoSkipped.current = true;
+              onNextEpisode(nextEpisode);
+            }}
+            className="flex items-center space-x-2 bg-white text-black px-5 sm:px-8 py-2.5 sm:py-3 rounded-md font-extrabold text-sm sm:text-lg hover:bg-[#BB86FC] hover:text-white transition-all shadow-[0_0_20px_rgba(0,0,0,0.5)] hover:scale-105"
+          >
+            <SkipForward className="w-5 h-5 sm:w-6 sm:h-6" />
+            <span>Siguiente episodio</span>
+          </button>
+        </div>
+      )}
 
       <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
         <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
@@ -292,13 +419,13 @@ function LunixPlayer({
 
         <div className="flex-1 w-full flex items-center justify-center cursor-pointer" onClick={togglePlay}>
           <div className="flex items-center justify-center space-x-6 sm:space-x-12 cursor-default" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => skip(-5)} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+            <button onClick={() => { skip(-5); triggerSkipToast('backward', '-5s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
               <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
             <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-3 sm:p-4 rounded-full">
               {isPlaying ? <Pause className="w-9 h-9 sm:w-12 sm:h-12 fill-current" /> : <Play className="w-9 h-9 sm:w-12 sm:h-12 fill-current" />}
             </button>
-            <button onClick={() => skip(10)} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+            <button onClick={() => { skip(10); triggerSkipToast('forward', '+10s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
               <RotateCw className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
           </div>
@@ -317,7 +444,13 @@ function LunixPlayer({
                 {isPlaying ? <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" /> : <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />}
               </button>
 
-              <div className="group flex items-center h-full">
+              <div className="group flex items-center h-full relative">
+                
+                {/* Pop-up de Volumen */}
+                <div className={`absolute bottom-[3.5rem] sm:bottom-[4.5rem] left-0 px-3 py-1.5 bg-black/70 backdrop-blur-md rounded-md border border-gray-600 text-white font-extrabold text-sm transition-all duration-300 pointer-events-none ${volToastData.show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
+                  {volToastData.value}%
+                </div>
+
                 <button onClick={toggleMute} className="text-white hover:text-[#BB86FC] transition-colors p-1.5 sm:p-2 -ml-1 sm:-ml-2">
                   {isMuted || volume === 0 ? <VolumeX className="w-6 h-6 sm:w-7 sm:h-7" /> : <Volume2 className="w-6 h-6 sm:w-7 sm:h-7" />}
                 </button>
@@ -371,7 +504,6 @@ function LunixPlayer({
     </div>
   );
 }
-
 // ============================================================================
 // LUNIX TRAILER PLAYER MINI
 // ============================================================================
@@ -754,6 +886,7 @@ export default function DetailScreen() {
     <>
       {playingEpisode && (
         <LunixPlayer 
+          key={playingEpisode.videoUrl}
           episode={playingEpisode} 
           item={item} 
           onClose={() => setPlayingEpisode(null)} 

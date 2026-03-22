@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -216,6 +216,43 @@ export default function Home() {
 
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const [progressDict, setProgressDict] = useState<Record<string, { currentTime: number; duration: number; isFinished: boolean }>>({});
+
+  useEffect(() => {
+    const loadProgress = () => {
+      const data = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+      setProgressDict(data);
+    };
+    
+    loadProgress();
+    window.addEventListener('lunix_progress_updated', loadProgress);
+    return () => window.removeEventListener('lunix_progress_updated', loadProgress);
+  }, []);
+
+  const continueWatchingItems = useMemo(() => {
+    const itemsMap = new Map();
+    
+    Object.entries(progressDict).forEach(([url, data]) => {
+      if (data.isFinished || data.currentTime < 6) return;
+
+      const foundItem = allItems.find(item => {
+        if (item.type === 'movie') {
+          return processVideoUrl(item.videoUrl) === url || item.videoUrl === url;
+        } else {
+          return item.seasons?.some(s => 
+            s.episodes.some((e: any) => processVideoUrl(e.videoUrl) === url || e.videoUrl === url)
+          );
+        }
+      });
+
+      if (foundItem && !itemsMap.has(foundItem.id)) {
+        itemsMap.set(foundItem.id, foundItem);
+      }
+    });
+    
+    return Array.from(itemsMap.values()).reverse();
+  }, [progressDict, allItems]);
 
   useEffect(() => {
     if (mainScrollRef.current) {
@@ -564,7 +601,7 @@ export default function Home() {
                       {heroItems.map((hero, index) => {
                         const isSaved = myListIds.includes(hero.id);
                         
-                        // LIMPIEZA VISUAL: Filtramos "Anime" si estamos en la categoría Anime para no ser redundantes
+                        // Filtra "Anime" si se esta en Anime
                         const displayGenres = selectedCategory === "Anime" 
                           ? hero.genres.filter(g => g !== "Anime") 
                           : hero.genres;
@@ -646,12 +683,19 @@ export default function Home() {
                   </div>
                 )}
 
+                {/* FILA DE CONTINUAR VIENDO */}
+                {selectedCategory === "Descubrir" && continueWatchingItems.length > 0 && (
+                  <div className="mt-8 mb-4">
+                    <CategoryRow title="Continuar Viendo" items={continueWatchingItems} />
+                  </div>
+                )}
+
                 <div className="flex flex-col">
                   {TARGET_GENRES.map(genreKey => {
                     const itemsInGenre = currentCatalogList.filter(item => {
                       if (!item.genres || item.genres.length === 0) return false;
                       
-                      // AGRUPACIÓN INTELIGENTE: Si es Anime y su primer género es Anime, agrupa por el segundo.
+                      // Si es Anime agrupa por el segundo.
                       if (selectedCategory === "Anime" && item.genres[0] === "Anime" && item.genres.length > 1) {
                         return item.genres[1] === genreKey;
                       }
