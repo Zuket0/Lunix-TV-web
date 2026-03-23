@@ -366,7 +366,7 @@ function LunixPlayer({
         }}
       />
 
-      {/* Animación Retroceder */}
+      {/* Animacion Retroceder */}
       <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCcw className="w-10 h-10 text-white mb-1" />
@@ -374,7 +374,7 @@ function LunixPlayer({
         </div>
       </div>
 
-      {/* Animación Adelantar */}
+      {/* Animacion Adelantar */}
       <div className={`absolute top-0 bottom-0 right-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'forward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCw className="w-10 h-10 text-white mb-1" />
@@ -720,6 +720,16 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
       return;
     }
     
+    // Busqueda en memoria por la duracion
+    const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+    if (cachedDurations[episode.videoUrl]) {
+      setDuration(cachedDurations[episode.videoUrl]);
+      setLoading(false);
+      
+      return () => window.removeEventListener('lunix_progress_updated', loadProgress);
+    }
+
+    // 1 sola vez
     const fallbackTimer = setTimeout(() => setLoading(false), 2500);
     const vid = document.createElement("video");
     vid.src = processVideoUrl(episode.videoUrl);
@@ -728,7 +738,13 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
       clearTimeout(fallbackTimer);
       if (vid.duration && vid.duration !== Infinity) {
         const minutes = Math.floor(vid.duration / 60);
-        setDuration(`${minutes}m`);
+        const durationText = `${minutes}m`;
+        setDuration(durationText);
+        
+        // Guardar resultado en memoria para no calcularlo mas
+        const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+        updatedDurations[episode.videoUrl] = durationText;
+        localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
       }
       setLoading(false);
     };
@@ -804,6 +820,61 @@ export default function DetailScreen() {
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
   const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
+  // --- MEMORIA "CONTINUAR VIENDO" ---
+  const [resumeInfo, setResumeInfo] = useState<{ text: string, episode: Episode | null, isResuming: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!item) return;
+
+    const calculateResumeInfo = () => {
+      const savedData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+      let found = false;
+
+      if (item.type.toLowerCase() === 'movie' || item.type.toLowerCase() === 'pelicula') {
+        const url1 = item.videoUrl;
+        const url2 = processVideoUrl(item.videoUrl);
+        const progress = savedData[url1!] || savedData[url2!];
+        
+        if (progress && !progress.isFinished && progress.currentTime > 6) {
+          const h = Math.floor(progress.currentTime / 3600);
+          const m = Math.floor((progress.currentTime % 3600) / 60);
+          const timeText = h > 0 ? `${h}h ${m}m` : `${m}m`;
+          
+          setResumeInfo({ text: timeText, episode: null, isResuming: true });
+          found = true;
+        }
+      } else if (item.seasons) {
+        for (let sIndex = 0; sIndex < item.seasons.length; sIndex++) {
+          const season = item.seasons[sIndex];
+          for (let eIndex = 0; eIndex < season.episodes.length; eIndex++) {
+            const ep = season.episodes[eIndex];
+            const url1 = ep.videoUrl;
+            const url2 = processVideoUrl(ep.videoUrl);
+            const progress = savedData[url1] || savedData[url2];
+
+            if (progress && !progress.isFinished && progress.currentTime > 6) {
+              const cleanSeasonName = getCleanSeasonName(season.name, item.title);
+              setResumeInfo({
+                text: `${cleanSeasonName} - Ep ${eIndex + 1}`,
+                episode: ep,
+                isResuming: true
+              });
+              found = true;
+              break;
+            }
+          }
+          if (found) break;
+        }
+      }
+      
+      if (!found) setResumeInfo(null);
+    };
+
+    calculateResumeInfo();
+    window.addEventListener('lunix_progress_updated', calculateResumeInfo);
+    return () => window.removeEventListener('lunix_progress_updated', calculateResumeInfo);
+  }, [item]);
+
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -832,14 +903,29 @@ export default function DetailScreen() {
     if (savedList) setMyListIds(JSON.parse(savedList));
   }, [idParam]);
 
-  useEffect(() => {
+useEffect(() => {
     if (item && (item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula") && item.videoUrl) {
+      
+      const currentVideoUrl = item.videoUrl;
+      
+      // duracion
+      const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+      if (cachedDurations[currentVideoUrl]) {
+        setMovieDuration(cachedDurations[currentVideoUrl]);
+        return;
+      }
+
       const vid = document.createElement("video");
-      vid.src = processVideoUrl(item.videoUrl);
+      vid.src = processVideoUrl(currentVideoUrl);
       vid.preload = "metadata";
       vid.onloadedmetadata = () => {
         if (vid.duration && vid.duration !== Infinity) {
-          setMovieDuration(formatMovieDuration(vid.duration));
+          const durationText = formatMovieDuration(vid.duration);
+          setMovieDuration(durationText);
+          
+          const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+          updatedDurations[currentVideoUrl] = durationText;
+          localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
         }
       };
     }
@@ -1041,33 +1127,45 @@ export default function DetailScreen() {
                   {item.description}
                 </p>
 
-                <div className="flex items-center space-x-3 sm:space-x-4 py-2 pl-1 shrink-0 pb-4">
-                  <button 
-                    onClick={() => {
-                      if (isMovie && item.videoUrl) {
-                        setPlayingEpisode({
-                          title: item.title,
-                          videoUrl: item.videoUrl,
-                          imageUrl: item.image
-                        });
-                      } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
-                        setPlayingEpisode(item.seasons[0].episodes[0]);
-                      }
-                    }}
-                    className="h-10 sm:h-14 px-6 sm:px-8 rounded-full bg-[#BB86FC] text-black font-extrabold text-sm sm:text-lg flex items-center hover:scale-105 transition-transform duration-300"
-                  >
-                    <Play className="w-5 h-5 sm:w-6 sm:h-6 mr-1.5 sm:mr-2 fill-current" />
-                    Reproducir
-                  </button>
+                {/* --- BOTON REPRODUCIR --- */}
+                <div className="flex flex-col items-start shrink-0 pb-4 mt-2">
+                  {resumeInfo && (
+                    <span className="text-[#BB86FC] text-xs sm:text-sm font-bold mb-3 pl-1 tracking-wider uppercase">
+                      {isMovie ? `Retomar en ${resumeInfo.text}` : `Continuar viendo: ${resumeInfo.text}`}
+                    </span>
+                  )}
+                  <div className="flex items-center space-x-3 sm:space-x-4 pl-1">
+                    <button 
+                      onClick={() => {
+                        if (resumeInfo?.isResuming) {
+                          if (isMovie && item.videoUrl) {
+                            setPlayingEpisode({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                          } else if (resumeInfo.episode) {
+                            setPlayingEpisode(resumeInfo.episode);
+                          }
+                        } else {
+                          if (isMovie && item.videoUrl) {
+                            setPlayingEpisode({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                          } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
+                            setPlayingEpisode(item.seasons[0].episodes[0]);
+                          }
+                        }
+                      }}
+                      className="h-10 sm:h-14 px-6 sm:px-8 rounded-full bg-[#BB86FC] text-black font-extrabold text-sm sm:text-lg flex items-center hover:scale-105 transition-transform duration-300"
+                    >
+                      <Play className="w-5 h-5 sm:w-6 sm:h-6 mr-1.5 sm:mr-2 fill-current" />
+                      {resumeInfo?.isResuming ? "Continuar" : "Reproducir"}
+                    </button>
 
-                  <button 
-                    onClick={toggleMyList}
-                    className={`group h-10 sm:h-14 w-10 sm:w-14 rounded-full flex items-center justify-center transition-all duration-300 border-2 ${
-                      isSaved ? "bg-[#1E1E1E] border-transparent text-[#BB86FC]" : "bg-transparent border-white hover:bg-white text-white hover:text-black"
-                    }`}
-                  >
-                    {isSaved ? <Check className="w-6 h-6 sm:w-7 sm:h-7 text-[#BB86FC]" /> : <Plus className="w-6 h-6 sm:w-7 sm:h-7 text-current" />}
-                  </button>
+                    <button 
+                      onClick={toggleMyList}
+                      className={`group h-10 sm:h-14 w-10 sm:w-14 rounded-full flex items-center justify-center transition-all duration-300 border-2 ${
+                        isSaved ? "bg-[#1E1E1E] border-transparent text-[#BB86FC]" : "bg-transparent border-white hover:bg-white text-white hover:text-black"
+                      }`}
+                    >
+                      {isSaved ? <Check className="w-6 h-6 sm:w-7 sm:h-7 text-[#BB86FC]" /> : <Plus className="w-6 h-6 sm:w-7 sm:h-7 text-current" />}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
