@@ -3,12 +3,11 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
+import { supabase } from "@/lib/supabase";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
   Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye
 } from "lucide-react";
-
-const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
 
 interface Episode {
   id?: number; 
@@ -504,6 +503,114 @@ function LunixPlayer({
     </div>
   );
 }
+
+// ============================================================================
+// Tarjeta de Episodio
+// ============================================================================
+function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () => void }) {
+  const [duration, setDuration] = useState<string | null>(episode.duration || null);
+  const [loading, setLoading] = useState(!episode.duration);
+  const [progressData, setProgressData] = useState<{currentTime: number, duration: number, isFinished: boolean} | null>(null);
+
+  useEffect(() => {
+    // Cargar el progreso
+    const loadProgress = () => {
+      const allProgress = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
+      if (episode.videoUrl && allProgress[episode.videoUrl]) {
+        setProgressData(allProgress[episode.videoUrl]);
+      }
+    };
+
+    loadProgress();
+    window.addEventListener('lunix_progress_updated', loadProgress);
+
+    if (episode.duration || !episode.videoUrl) {
+      setLoading(false);
+      return;
+    }
+    
+    // Busqueda en memoria por la duracion
+    const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+    if (cachedDurations[episode.videoUrl]) {
+      setDuration(cachedDurations[episode.videoUrl]);
+      setLoading(false);
+      
+      return () => window.removeEventListener('lunix_progress_updated', loadProgress);
+    }
+
+    // 1 sola vez
+    const fallbackTimer = setTimeout(() => setLoading(false), 2500);
+    const vid = document.createElement("video");
+    vid.src = processVideoUrl(episode.videoUrl);
+    vid.preload = "metadata";
+    vid.onloadedmetadata = () => {
+      clearTimeout(fallbackTimer);
+      if (vid.duration && vid.duration !== Infinity) {
+        const minutes = Math.floor(vid.duration / 60);
+        const durationText = `${minutes}m`;
+        setDuration(durationText);
+        
+        // Guardar resultado en memoria para no calcularlo mas
+        const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+        updatedDurations[episode.videoUrl] = durationText;
+        localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
+      }
+      setLoading(false);
+    };
+    vid.onerror = () => {
+      clearTimeout(fallbackTimer);
+      setLoading(false);
+    };
+
+    return () => {
+      window.removeEventListener('lunix_progress_updated', loadProgress);
+    };
+  }, [episode]);
+
+  return (
+    <div onClick={onClick} className="group relative z-0 hover:z-20 flex flex-row sm:flex-col bg-transparent sm:bg-[#1E1E1E] rounded-none sm:rounded-xl overflow-hidden shadow-none sm:shadow-lg border-b border-gray-800/50 sm:border-2 sm:border-transparent sm:hover:border-[#BB86FC] sm:hover:scale-105 transition-all duration-300 cursor-pointer shrink-0 py-3 sm:py-0">
+      <div className="relative aspect-video w-36 sm:w-full bg-gray-800 shrink-0 rounded-lg sm:rounded-none overflow-hidden">
+        {episode.imageUrl ? (
+          <Image src={episode.imageUrl} alt={episode.title} fill className="object-cover" sizes="(max-width: 640px) 150px, 320px" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-gray-700 font-bold text-xl sm:text-3xl">Lunix</div>
+        )}
+        
+        {/* Ojo gris */}
+        {progressData?.isFinished && (
+          <div className="absolute inset-0 bg-black/60 z-10 flex items-center justify-center">
+            <Eye className="w-8 h-8 text-gray-400 opacity-80" />
+          </div>
+        )}
+
+        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300 z-20">
+          <div className="p-1.5 sm:p-3 bg-[#BB86FC] rounded-full shadow-lg scale-75 group-hover:scale-100 transition-transform duration-300">
+            <Play className="w-4 h-4 sm:w-6 sm:h-6 text-black fill-black" />
+          </div>
+        </div>
+
+        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center z-20">
+          {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
+        </div>
+
+        {/* Barra de progreso morada */}
+        {progressData && !progressData.isFinished && (
+          <div className="absolute bottom-0 left-0 right-0 h-1 sm:h-1.5 bg-gray-600 z-20">
+            <div 
+              className="h-full bg-[#BB86FC]" 
+              style={{ width: `${(progressData.currentTime / progressData.duration) * 100}%` }}
+            />
+          </div>
+        )}
+      </div>
+      <div className="pl-4 sm:p-4 flex flex-col flex-1 justify-center sm:justify-between bg-transparent sm:bg-[#1E1E1E]">
+        <h4 className="text-white text-sm sm:text-base font-semibold group-hover:text-[#BB86FC] transition-colors line-clamp-2">{episode.title}</h4>
+        <div className="flex items-center text-[10px] sm:text-xs text-gray-400 sm:text-gray-500 mt-1 sm:mt-3 shrink-0"><span>Subtitulado</span></div>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // LUNIX TRAILER PLAYER MINI
 // ============================================================================
@@ -696,113 +803,6 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
 }
 
 // ============================================================================
-// Tarjeta de Episodio
-// ============================================================================
-function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () => void }) {
-  const [duration, setDuration] = useState<string | null>(episode.duration || null);
-  const [loading, setLoading] = useState(!episode.duration);
-  const [progressData, setProgressData] = useState<{currentTime: number, duration: number, isFinished: boolean} | null>(null);
-
-  useEffect(() => {
-    // Cargar el progreso
-    const loadProgress = () => {
-      const allProgress = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-      if (episode.videoUrl && allProgress[episode.videoUrl]) {
-        setProgressData(allProgress[episode.videoUrl]);
-      }
-    };
-
-    loadProgress();
-    window.addEventListener('lunix_progress_updated', loadProgress);
-
-    if (episode.duration || !episode.videoUrl) {
-      setLoading(false);
-      return;
-    }
-    
-    // Busqueda en memoria por la duracion
-    const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-    if (cachedDurations[episode.videoUrl]) {
-      setDuration(cachedDurations[episode.videoUrl]);
-      setLoading(false);
-      
-      return () => window.removeEventListener('lunix_progress_updated', loadProgress);
-    }
-
-    // 1 sola vez
-    const fallbackTimer = setTimeout(() => setLoading(false), 2500);
-    const vid = document.createElement("video");
-    vid.src = processVideoUrl(episode.videoUrl);
-    vid.preload = "metadata";
-    vid.onloadedmetadata = () => {
-      clearTimeout(fallbackTimer);
-      if (vid.duration && vid.duration !== Infinity) {
-        const minutes = Math.floor(vid.duration / 60);
-        const durationText = `${minutes}m`;
-        setDuration(durationText);
-        
-        // Guardar resultado en memoria para no calcularlo mas
-        const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-        updatedDurations[episode.videoUrl] = durationText;
-        localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
-      }
-      setLoading(false);
-    };
-    vid.onerror = () => {
-      clearTimeout(fallbackTimer);
-      setLoading(false);
-    };
-
-    return () => {
-      window.removeEventListener('lunix_progress_updated', loadProgress);
-    };
-  }, [episode]);
-
-  return (
-    <div onClick={onClick} className="group relative z-0 hover:z-20 flex flex-row sm:flex-col bg-transparent sm:bg-[#1E1E1E] rounded-none sm:rounded-xl overflow-hidden shadow-none sm:shadow-lg border-b border-gray-800/50 sm:border-2 sm:border-transparent sm:hover:border-[#BB86FC] sm:hover:scale-105 transition-all duration-300 cursor-pointer shrink-0 py-3 sm:py-0">
-      <div className="relative aspect-video w-36 sm:w-full bg-gray-800 shrink-0 rounded-lg sm:rounded-none overflow-hidden">
-        {episode.imageUrl ? (
-          <Image src={episode.imageUrl} alt={episode.title} fill className="object-cover" sizes="(max-width: 640px) 150px, 320px" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-700 font-bold text-xl sm:text-3xl">Lunix</div>
-        )}
-        
-        {/* Ojo gris */}
-        {progressData?.isFinished && (
-          <div className="absolute inset-0 bg-black/60 z-10 flex items-center justify-center">
-            <Eye className="w-8 h-8 text-gray-400 opacity-80" />
-          </div>
-        )}
-
-        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-300 z-20">
-          <div className="p-1.5 sm:p-3 bg-[#BB86FC] rounded-full shadow-lg scale-75 group-hover:scale-100 transition-transform duration-300">
-            <Play className="w-4 h-4 sm:w-6 sm:h-6 text-black fill-black" />
-          </div>
-        </div>
-
-        <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center z-20">
-          {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
-        </div>
-
-        {/* Barra de progreso morada */}
-        {progressData && !progressData.isFinished && (
-          <div className="absolute bottom-0 left-0 right-0 h-1 sm:h-1.5 bg-gray-600 z-20">
-            <div 
-              className="h-full bg-[#BB86FC]" 
-              style={{ width: `${(progressData.currentTime / progressData.duration) * 100}%` }}
-            />
-          </div>
-        )}
-      </div>
-      <div className="pl-4 sm:p-4 flex flex-col flex-1 justify-center sm:justify-between bg-transparent sm:bg-[#1E1E1E]">
-        <h4 className="text-white text-sm sm:text-base font-semibold group-hover:text-[#BB86FC] transition-colors line-clamp-2">{episode.title}</h4>
-        <div className="flex items-center text-[10px] sm:text-xs text-gray-400 sm:text-gray-500 mt-1 sm:mt-3 shrink-0"><span>Subtitulado</span></div>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
 // PANTALLA DETALLES
 // ============================================================================
 export default function DetailScreen() {
@@ -883,12 +883,16 @@ export default function DetailScreen() {
     async function fetchItemDetails() {
       try {
         setIsLoading(true);
-        const response = await fetch(JSON_URL);
-        if (!response.ok) throw new Error("Error al conectar con la base de datos.");
-        const data = await response.json();
         
-        setAllCatalog(data); 
-        const foundItem = data.find((i: CatalogItem) => i.id.toString() === idParam);
+        // --- NUEVA CONEXIÓN A SUPABASE ---
+        const { data, error: supabaseError } = await supabase
+          .from('catalog')
+          .select('*');
+          
+        if (supabaseError) throw new Error("Error al conectar con la base de datos.");
+        
+        setAllCatalog(data || []); 
+        const foundItem = data?.find((i: CatalogItem) => i.id.toString() === idParam);
         if (foundItem) setItem(foundItem);
         else setError("Contenido no encontrado.");
       } catch (err) {

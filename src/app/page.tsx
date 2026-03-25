@@ -4,12 +4,11 @@ import { useState, useEffect, useRef, useMemo} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
   Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
 } from "lucide-react";
-
-const JSON_URL = "https://gist.githubusercontent.com/Zuket0/7f51f7aa96e8da7d1caf373089124f2a/raw/data.json";
 
 interface CatalogItem {
   id: number;
@@ -278,10 +277,16 @@ export default function Home() {
       try {
         setIsLoadingItems(true);
         setError(null);
-        const response = await fetch(JSON_URL);
-        if (!response.ok) throw new Error(`Error HTTP: ${response.status}`);
-        const data = await response.json();
-        setAllItems(data);
+        
+        // --- NUEVA CONEXIÓN A SUPABASE ---
+        const { data, error: supabaseError } = await supabase
+          .from('catalog')
+          .select('*')
+          .order('id', { ascending: true }); // Ordenamos por ID para mantener tu orden original
+          
+        if (supabaseError) throw new Error(supabaseError.message);
+        
+        setAllItems(data || []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error desconocido de red.");
       } finally {
