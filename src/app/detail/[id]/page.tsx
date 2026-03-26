@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
+import { DICTIONARY} from "@/lib/constants";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
   Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye
@@ -27,6 +28,7 @@ interface CatalogItem {
   title: string;
   type: string;
   rating?: number;
+  origin?: string;
   genres: string[];
   year: string;
   author: string;
@@ -37,15 +39,6 @@ interface CatalogItem {
   videoUrl?: string;
   seasons?: Season[];
 }
-
-const DICTIONARY: Record<string, string> = {
-  Action: "Acción", Adventure: "Aventura", Comedy: "Comedia", Drama: "Drama",
-  Fantasy: "Fantasía", SciFi: "Ciencia Ficción", Horror: "Terror", Romance: "Romance",
-  Mystery: "Misterio", Thriller: "Suspenso", Animation: "Animación", Family: "Familiar",
-  Crime: "Crimen", Psychological: "Psicológico", Dramedy: "Comedia Dramática",
-  DarkComedy: "Humor Negro", Indie: "Independiente", Epic: "Épica", Melodrama: "Melodrama",
-  Anime: "Anime", LiveAction: "Live Action"
-};
 
 const CATEGORIES = [
   { id: "Discover", title: "Descubrir" }, 

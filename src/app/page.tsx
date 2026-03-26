@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS } from "@/lib/constants";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
   Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
@@ -15,6 +16,7 @@ interface CatalogItem {
   title: string;
   type: string; 
   rating?: number;
+  origin?: string;
   genres: string[];
   year: string;
   author: string;
@@ -26,34 +28,12 @@ interface CatalogItem {
   seasons?: any[]; 
 }
 
-const TYPE_MAP: { [key: string]: string[] } = {
-  "movie": ["movie", "pelicula"],
-  "serie": ["serie", "tvshow"],
-  "anime": ["anime", "animacion"],
-};
-
 const CATEGORIES = [
   { id: "Discover", title: "Descubrir", icon: Compass, internalType: "all" },
   { id: "Movies", title: "Películas", icon: Film, internalType: "movie" },
   { id: "Series", title: "Series", icon: Tv, internalType: "serie" },
   { id: "Anime", title: "Anime", icon: PlayIcon, internalType: "anime" },
   { id: "MyList", title: "Mi Lista", icon: Bookmark, internalType: "mylist" },
-];
-
-const DICTIONARY: Record<string, string> = {
-  Action: "Acción", Adventure: "Aventura", Comedy: "Comedia", Drama: "Drama",
-  Fantasy: "Fantasía", SciFi: "Ciencia Ficción", Horror: "Terror", Romance: "Romance",
-  Mystery: "Misterio", Thriller: "Suspenso", Animation: "Animación", Family: "Familiar",
-  Crime: "Crimen", Psychological: "Psicológico", Dramedy: "Comedia Dramática",
-  DarkComedy: "Humor Negro", Indie: "Independiente", Epic: "Épica", Melodrama: "Melodrama",
-  Anime: "Anime", LiveAction: "Live Action", Isekai: "Isekai", Musical: "Musical"
-};
-
-const TARGET_GENRES = [
-  "Drama", "Comedy", "Action", "SciFi", "Crime", "Romance", "Horror", "Thriller", 
-  "Mystery", "Adventure", "Fantasy", "Anime", "Animation", "LiveAction", 
-  "Psychological", "Epic", "Indie", "DarkComedy", "Dramedy", "Isekai", 
-  "Family", "Musical", "Melodrama"
 ];
 
 const translateGenres = (genres: string[]) => {
@@ -167,7 +147,13 @@ function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) 
           className="flex space-x-3 md:space-x-6 overflow-x-auto hide-scroll py-6 md:py-8 px-6 md:px-12"
         >
           {items.map((item) => (
-            <Link href={`/detail/${item.id}`} key={item.id} className="group shrink-0 relative block z-0 hover:z-20">
+            <Link 
+              href={`/detail/${item.id}`} 
+              key={item.id} 
+              id={`lunix-item-${item.id}`}
+              onClick={() => sessionStorage.setItem('lunix_return_focus', item.id.toString())}
+              className="group shrink-0 relative block z-0 hover:z-20 rounded-xl transition-all duration-500"
+            >
               <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
                 {item.image ? (
                   <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 120px, 240px" />
@@ -254,10 +240,30 @@ export default function Home() {
   }, [progressDict, allItems]);
 
   useEffect(() => {
-    if (mainScrollRef.current) {
+    const focusId = sessionStorage.getItem("lunix_return_focus");
+    if (mainScrollRef.current && !focusId) {
       mainScrollRef.current.scrollTop = 0;
     }
   }, [selectedCategory]);
+
+  useEffect(() => {
+    if (allItems.length > 0 && !isLoadingItems) {
+      const focusId = sessionStorage.getItem("lunix_return_focus");
+      if (focusId) {
+        setTimeout(() => {
+          const element = document.getElementById(`lunix-item-${focusId}`);
+          if (element) {
+            element.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+            element.classList.add("ring-4", "ring-[#BB86FC]", "shadow-[0_0_30px_rgba(187,134,252,0.8)]");
+            setTimeout(() => {
+              element.classList.remove("ring-4", "ring-[#BB86FC]", "shadow-[0_0_30px_rgba(187,134,252,0.8)]");
+            }, 2500);
+          }
+          sessionStorage.removeItem("lunix_return_focus");
+        }, 300);
+      }
+    }
+  }, [allItems, selectedCategory, isLoadingItems]);
 
   useEffect(() => {
     const hasSeenSplash = sessionStorage.getItem("lunix_has_seen_splash");
@@ -278,11 +284,10 @@ export default function Home() {
         setIsLoadingItems(true);
         setError(null);
         
-        // --- NUEVA CONEXIÓN A SUPABASE ---
         const { data, error: supabaseError } = await supabase
           .from('catalog')
           .select('*')
-          .order('id', { ascending: true }); // Ordenamos por ID para mantener tu orden original
+          .order('id', { ascending: true });
           
         if (supabaseError) throw new Error(supabaseError.message);
         
@@ -312,6 +317,7 @@ export default function Home() {
     setIsSearchOpen(false);
     setSearchQuery("");
     sessionStorage.setItem("lunix_category", title);
+    sessionStorage.removeItem("lunix_return_focus"); 
   };
 
   const toggleMyList = (id: number) => {
@@ -530,7 +536,13 @@ export default function Home() {
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
               {searchResults.length > 0 ? (
                 searchResults.map((item) => (
-                  <Link href={`/detail/${item.id}`} key={item.id} className="group">
+                  <Link 
+                    href={`/detail/${item.id}`} 
+                    key={item.id} 
+                    id={`lunix-item-${item.id}`}
+                    onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
+                    className="group rounded-2xl transition-all duration-500"
+                  >
                     <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
                       <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
                         {item.image ? (
@@ -562,7 +574,7 @@ export default function Home() {
           
           <div 
             ref={mainScrollRef}
-            className="flex-1 overflow-y-auto custom-scrollbar-purple pb-20 pt-20 md:pt-0"
+            className="flex-1 overflow-y-auto custom-scrollbar-purple pb-20 pt-20 md:pt-0 scroll-smooth"
           >
             {selectedCategory !== "Mi Lista" ? (
               <>
@@ -606,11 +618,6 @@ export default function Home() {
                       {heroItems.map((hero, index) => {
                         const isSaved = myListIds.includes(hero.id);
                         
-                        // Filtra "Anime" si se esta en Anime
-                        const displayGenres = selectedCategory === "Anime" 
-                          ? hero.genres.filter(g => g !== "Anime") 
-                          : hero.genres;
-
                         return (
                           <div 
                             key={hero.id} 
@@ -654,7 +661,10 @@ export default function Home() {
 
                             <div className="flex items-center space-x-3 sm:space-x-4">
                               <button 
-                                onClick={() => router.push(`/detail/${hero.id}`)}
+                                onClick={() => {
+                                  sessionStorage.setItem("lunix_return_focus", hero.id.toString());
+                                  router.push(`/detail/${hero.id}`);
+                                }}
                                 className="h-10 sm:h-14 px-5 sm:px-8 rounded-md bg-[#BB86FC] text-black font-extrabold text-sm sm:text-lg flex items-center hover:bg-white hover:scale-105 transition-all duration-300 shadow-[0_0_20px_rgba(187,134,252,0.4)]"
                               >
                                 <PlayIcon className="w-5 h-5 sm:w-6 sm:h-6 mr-1.5 sm:mr-2 fill-current" />
@@ -696,21 +706,35 @@ export default function Home() {
                 )}
 
                 <div className="flex flex-col">
+                  {/* GENEROS NORMALES */}
                   {TARGET_GENRES.map(genreKey => {
                     const itemsInGenre = currentCatalogList.filter(item => {
+                      // Regla de Exclusión: Si estamos en Descubrir, Películas o Series y tiene origen, no aparece en los géneros normales
+                      const usesOriginLogic = ["Descubrir", "Películas", "Series"].includes(selectedCategory);
+                      if (usesOriginLogic && item.origin) return false;
+                      
                       if (!item.genres || item.genres.length === 0) return false;
                       
-                      // Si es Anime agrupa por el segundo.
-                      if (selectedCategory === "Anime" && item.genres[0] === "Anime" && item.genres.length > 1) {
-                        return item.genres[1] === genreKey;
-                      }
-                      
-                      return item.genres[0] === genreKey;
+                      // Buscamos el primer género válido que exista en TARGET_GENRES
+                      const firstValidGenre = item.genres.find(g => {
+                        // Ignorar "Anime" como género al clasificar dentro de la pestaña Anime
+                        if (selectedCategory === "Anime" && g === "Anime") return false;
+                        return TARGET_GENRES.includes(g);
+                      });
+
+                      return firstValidGenre === genreKey;
                     });
                     
                     if (itemsInGenre.length === 0) return null; 
                     const translatedGenre = DICTIONARY[genreKey] || genreKey;
                     return <CategoryRow key={genreKey} title={translatedGenre} items={itemsInGenre} />;
+                  })}
+
+                  {/* FILAS DE ORÍGENES */}
+                  {["Descubrir", "Películas", "Series"].includes(selectedCategory) && TARGET_ORIGINS.map(originKey => {
+                    const itemsInOrigin = currentCatalogList.filter(item => item.origin === originKey);
+                    if (itemsInOrigin.length === 0) return null;
+                    return <CategoryRow key={`origin-${originKey}`} title={originKey} items={itemsInOrigin} />;
                   })}
                 </div>
               </>
@@ -722,7 +746,13 @@ export default function Home() {
                 </h1>
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
                   {currentCatalogList.map((item) => (
-                    <Link href={`/detail/${item.id}`} key={item.id} className="group">
+                    <Link 
+                      href={`/detail/${item.id}`} 
+                      key={item.id} 
+                      id={`lunix-item-${item.id}`}
+                      onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
+                      className="group rounded-2xl transition-all duration-500"
+                    >
                       <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
                         <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
                           {item.image ? (
