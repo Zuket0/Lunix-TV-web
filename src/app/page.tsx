@@ -709,15 +709,15 @@ export default function Home() {
                   {/* GENEROS NORMALES */}
                   {TARGET_GENRES.map(genreKey => {
                     const itemsInGenre = currentCatalogList.filter(item => {
-                      // Regla de Exclusión: Si estamos en Descubrir, Películas o Series y tiene origen, no aparece en los géneros normales
+                      // Regla de exclusion
                       const usesOriginLogic = ["Descubrir", "Películas", "Series"].includes(selectedCategory);
                       if (usesOriginLogic && item.origin) return false;
                       
                       if (!item.genres || item.genres.length === 0) return false;
                       
-                      // Buscamos el primer género válido que exista en TARGET_GENRES
+                      // Primer genero
                       const firstValidGenre = item.genres.find(g => {
-                        // Ignorar "Anime" como género al clasificar dentro de la pestaña Anime
+                        // Ignorar "Anime"
                         if (selectedCategory === "Anime" && g === "Anime") return false;
                         return TARGET_GENRES.includes(g);
                       });
