@@ -350,8 +350,8 @@ export default function Home() {
     const heroSelection: Record<string, number[]> = {
       "Descubrir": [6, 10, 16, 19],
       "Películas": [1, 2, 3, 4],
-      "Series": [1001, 1002, 1003],
-      "Anime": [2001, 2002, 2003]
+      "Series": [1001, 1002, 1003, 1004],
+      "Anime": [2001, 2002, 2003, 2004]
     };
 
     const targetIds = heroSelection[selectedCategory] || [];
