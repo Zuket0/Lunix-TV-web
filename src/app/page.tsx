@@ -90,7 +90,7 @@ function HeroVideo({ src, isMuted, isActive, startAtMinute10 = false }: { src: s
 // ============================================================================
 // Fila de Categoria
 // ============================================================================
-function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) {
+function CategoryRow({ title, items, isPriority = false }: { title: string, items: CatalogItem[], isPriority?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showLeft, setShowLeft] = useState(false);
   const [showRight, setShowRight] = useState(true);
@@ -146,7 +146,7 @@ function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) 
           onScroll={handleScroll}
           className="flex space-x-3 md:space-x-6 overflow-x-auto hide-scroll py-6 md:py-8 px-6 md:px-12"
         >
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Link 
               href={`/detail/${item.id}`} 
               key={item.id} 
@@ -156,7 +156,14 @@ function CategoryRow({ title, items }: { title: string, items: CatalogItem[] }) 
             >
               <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
                 {item.image ? (
-                  <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 120px, 240px" />
+                  <Image 
+                    src={item.image} 
+                    alt={item.title} 
+                    fill 
+                    className="object-cover" 
+                    sizes="(max-width: 640px) 120px, 240px" 
+                    priority={isPriority && index < 8} // <-- AÑADIDO: Descarga urgente solo para los primeros 8 items de filas prioritarias
+                  />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-gray-500 font-bold">Lunix</div>
                 )}
@@ -701,7 +708,7 @@ export default function Home() {
                 {/* FILA DE CONTINUAR VIENDO */}
                 {selectedCategory === "Descubrir" && continueWatchingItems.length > 0 && (
                   <div className="mt-8 mb-4">
-                    <CategoryRow title="Continuar Viendo" items={continueWatchingItems} />
+                    <CategoryRow title="Continuar Viendo" items={continueWatchingItems} isPriority={true} />
                   </div>
                 )}
 
@@ -727,7 +734,7 @@ export default function Home() {
                     
                     if (itemsInGenre.length === 0) return null; 
                     const translatedGenre = DICTIONARY[genreKey] || genreKey;
-                    return <CategoryRow key={genreKey} title={translatedGenre} items={itemsInGenre} />;
+                    return <CategoryRow key={genreKey} title={translatedGenre} items={itemsInGenre} isPriority={genreKey === TARGET_GENRES[0]} />;
                   })}
 
                   {/* FILAS DE ORÍGENES */}
