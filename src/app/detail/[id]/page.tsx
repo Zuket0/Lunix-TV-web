@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/utils/supabase/client";
 import { DICTIONARY} from "@/lib/constants";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
@@ -62,28 +62,6 @@ const processVideoUrl = (url?: string) => {
   return url;
 };
 
-const saveVideoProgress = (url?: string, currentTime?: number, duration?: number) => {
-  if (!url || !duration || duration === 0 || currentTime === undefined) return;
-
-  const currentData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-
-  // 6s no vistos
-  if (currentTime < 6) {
-    if (currentData[url]) {
-      delete currentData[url];
-      localStorage.setItem('lunix_progress', JSON.stringify(currentData));
-      window.dispatchEvent(new Event('lunix_progress_updated'));
-    }
-    return;
-  }
-
-  const isFinished = duration - currentTime <= 120;
-  currentData[url] = { currentTime, duration, isFinished };
-  localStorage.setItem('lunix_progress', JSON.stringify(currentData));
-  
-  window.dispatchEvent(new Event('lunix_progress_updated'));
-};
-
 const getCleanSeasonName = (seasonName: string, showTitle: string) => {
   let clean = seasonName;
   if (clean.toLowerCase().startsWith(showTitle.toLowerCase())) {
@@ -113,13 +91,17 @@ const formatMovieDuration = (timeInSeconds: number) => {
 function LunixPlayer({ 
   episode, 
   item, 
+  initialProgress,
   onClose, 
-  onNextEpisode 
+  onNextEpisode,
+  onSaveProgress
 }: { 
   episode: Episode; 
-  item: CatalogItem; 
+  item: CatalogItem;
+  initialProgress?: { currentTime: number, isFinished: boolean };
   onClose: () => void;
   onNextEpisode: (ep: Episode) => void;
+  onSaveProgress: (url: string, time: number, duration: number) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -134,12 +116,12 @@ function LunixPlayer({
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const previousVolume = useRef(1);
 
-  // --- TOAST ---
   const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
   const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string}>({show: false, type: 'forward', text: ''});
   
   const volTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const skipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSavedTime = useRef(0);
 
   const triggerVolToast = (exactVolume: number) => {
     setVolToastData({ show: true, value: Math.round(exactVolume * 100) });
@@ -163,6 +145,7 @@ function LunixPlayer({
     hasAutoSkipped.current = false;
     setCurrentTime(0);
     setDuration(0);
+    lastSavedTime.current = 0;
   }, [episode.videoUrl]);
 
   const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
@@ -336,29 +319,27 @@ function LunixPlayer({
         onTimeUpdate={(e) => {
           const time = e.currentTarget.currentTime;
           setCurrentTime(time);
-          if (Math.floor(time) % 5 === 0) {
-            saveVideoProgress(episode.videoUrl, time, e.currentTarget.duration);
+          
+          // Guardar cada 5 segundos en Supabase
+          if (time - lastSavedTime.current >= 5) {
+            lastSavedTime.current = time;
+            onSaveProgress(episode.videoUrl, time, e.currentTarget.duration);
           }
         }}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration);
-          
-          const savedData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-          const progress = savedData[episode.videoUrl];
-          
-          if (progress && !progress.isFinished && progress.currentTime > 0) {
-            e.currentTarget.currentTime = progress.currentTime;
-            setCurrentTime(progress.currentTime);
+          if (initialProgress && !initialProgress.isFinished && initialProgress.currentTime > 0) {
+            e.currentTarget.currentTime = initialProgress.currentTime;
+            setCurrentTime(initialProgress.currentTime);
           }
         }}
         onPlay={() => setIsPlaying(true)}
         onPause={(e) => {
           setIsPlaying(false);
-          saveVideoProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
+          onSaveProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
         }}
       />
 
-      {/* Animacion Retroceder */}
       <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCcw className="w-10 h-10 text-white mb-1" />
@@ -366,7 +347,6 @@ function LunixPlayer({
         </div>
       </div>
 
-      {/* Animacion Adelantar */}
       <div className={`absolute top-0 bottom-0 right-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'forward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCw className="w-10 h-10 text-white mb-1" />
@@ -374,7 +354,6 @@ function LunixPlayer({
         </div>
       </div>
 
-      {/* Siguiente Episodio */}
       {showNextEpisodeUI && (
         <div className="absolute bottom-28 sm:bottom-32 right-6 sm:right-12 z-50 flex flex-col items-end animate-in fade-in duration-300">
           <span className="text-white font-bold text-sm sm:text-base mb-3 shadow-black drop-shadow-lg bg-black/60 px-4 py-1.5 rounded-full backdrop-blur-md border border-gray-700">
@@ -397,7 +376,12 @@ function LunixPlayer({
       <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
         <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center space-x-4 sm:space-x-6">
-            <button onClick={onClose} className="text-white hover:text-[#BB86FC] transition-colors p-2 bg-black/40 rounded-full hover:bg-black/60">
+            <button onClick={() => {
+              if (videoRef.current) {
+                onSaveProgress(episode.videoUrl, videoRef.current.currentTime, duration);
+              }
+              onClose();
+            }} className="text-white hover:text-[#BB86FC] transition-colors p-2 bg-black/40 rounded-full hover:bg-black/60">
               <ArrowLeft className="w-6 h-6 sm:w-8 sm:h-8" />
             </button>
             <h2 className="text-white text-xl md:text-3xl font-extrabold tracking-tight drop-shadow-md line-clamp-1">{episode.title}</h2>
@@ -438,7 +422,6 @@ function LunixPlayer({
 
               <div className="group flex items-center h-full relative">
                 
-                {/* Pop-up de Volumen */}
                 <div className={`absolute bottom-[3.5rem] sm:bottom-[4.5rem] left-0 px-3 py-1.5 bg-black/70 backdrop-blur-md rounded-md border border-gray-600 text-white font-extrabold text-sm transition-all duration-300 pointer-events-none ${volToastData.show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
                   {volToastData.value}%
                 </div>
@@ -500,38 +483,23 @@ function LunixPlayer({
 // ============================================================================
 // Tarjeta de Episodio
 // ============================================================================
-function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () => void }) {
+function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode; progressData?: any; onClick: () => void }) {
   const [duration, setDuration] = useState<string | null>(episode.duration || null);
   const [loading, setLoading] = useState(!episode.duration);
-  const [progressData, setProgressData] = useState<{currentTime: number, duration: number, isFinished: boolean} | null>(null);
 
   useEffect(() => {
-    // Cargar el progreso
-    const loadProgress = () => {
-      const allProgress = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-      if (episode.videoUrl && allProgress[episode.videoUrl]) {
-        setProgressData(allProgress[episode.videoUrl]);
-      }
-    };
-
-    loadProgress();
-    window.addEventListener('lunix_progress_updated', loadProgress);
-
     if (episode.duration || !episode.videoUrl) {
       setLoading(false);
       return;
     }
     
-    // Busqueda en memoria por la duracion
     const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
     if (cachedDurations[episode.videoUrl]) {
       setDuration(cachedDurations[episode.videoUrl]);
       setLoading(false);
-      
-      return () => window.removeEventListener('lunix_progress_updated', loadProgress);
+      return;
     }
 
-    // 1 sola vez
     const fallbackTimer = setTimeout(() => setLoading(false), 2500);
     const vid = document.createElement("video");
     vid.src = processVideoUrl(episode.videoUrl);
@@ -543,7 +511,6 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
         const durationText = `${minutes}m`;
         setDuration(durationText);
         
-        // Guardar resultado en memoria para no calcularlo mas
         const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
         updatedDurations[episode.videoUrl] = durationText;
         localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
@@ -555,9 +522,6 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
       setLoading(false);
     };
 
-    return () => {
-      window.removeEventListener('lunix_progress_updated', loadProgress);
-    };
   }, [episode]);
 
   return (
@@ -569,7 +533,6 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
           <div className="w-full h-full flex items-center justify-center text-gray-700 font-bold text-xl sm:text-3xl">Lunix</div>
         )}
         
-        {/* Ojo gris */}
         {progressData?.isFinished && (
           <div className="absolute inset-0 bg-black/60 z-10 flex items-center justify-center">
             <Eye className="w-8 h-8 text-gray-400 opacity-80" />
@@ -586,7 +549,6 @@ function EpisodeItemCard({ episode, onClick }: { episode: Episode; onClick: () =
           {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
         </div>
 
-        {/* Barra de progreso morada */}
         {progressData && !progressData.isFinished && (
           <div className="absolute bottom-0 left-0 right-0 h-1 sm:h-1.5 bg-gray-600 z-20">
             <div 
@@ -802,71 +764,142 @@ export default function DetailScreen() {
   const params = useParams();
   const router = useRouter();
   const idParam = params.id as string;
+  const [supabase] = useState(() => createClient());
 
   const [item, setItem] = useState<CatalogItem | null>(null);
   const [allCatalog, setAllCatalog] = useState<CatalogItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
-  const [myListIds, setMyListIds] = useState<number[]>([]);
   const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
   const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
-  // --- MEMORIA "CONTINUAR VIENDO" ---
   const [resumeInfo, setResumeInfo] = useState<{ text: string, episode: Episode | null, isResuming: boolean } | null>(null);
+
+  // --- ESTADOS PARA USUARIO Y MENÚ ---
+  const [user, setUser] = useState<any>(null);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [myListIds, setMyListIds] = useState<number[]>([]);
+  const [progressDict, setProgressDict] = useState<Record<string, any>>({});
+  
+  // Efecto para leer la sesión y datos del usuario
+  useEffect(() => {
+    const fetchUserAndData = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      const currentUser = session?.user || null;
+      setUser(currentUser);
+
+      if (currentUser) {
+        const { data, error } = await supabase.from('user_data').select('*').eq('user_id', currentUser.id).single();
+        if (data) {
+          setMyListIds(data.my_list || []);
+          setProgressDict(data.progress || {});
+        } else if (error && error.code === 'PGRST116') {
+          await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
+        }
+      } else {
+        setMyListIds([]);
+        setProgressDict({});
+      }
+    };
+    
+    fetchUserAndData();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      fetchUserAndData();
+    });
+    return () => authListener.subscription.unsubscribe();
+  }, [supabase]);
+
+  // Sincronización de progreso a Supabase
+  const handleSaveProgress = async (url: string, time: number, duration: number) => {
+    if (!user || !duration || duration === 0) return;
+
+    setProgressDict(prev => {
+      const newProgress = { ...prev };
+      
+      if (time < 6) {
+        if (newProgress[url]) {
+          delete newProgress[url];
+          // Guardado silencioso en Supabase
+          supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
+        }
+      } else {
+        const isFinished = duration - time <= 120;
+        newProgress[url] = { currentTime: time, duration, isFinished };
+        // Guardado silencioso en Supabase
+        supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
+      }
+      return newProgress;
+    });
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setIsProfileMenuOpen(false);
+    setMyListIds([]);
+    setProgressDict({});
+    router.refresh();
+  };
+
+  const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
+
+  // --- LÓGICA DE PROTECCIÓN (LOGIN) ---
+  const handlePlayRequest = async (ep: Episode) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      router.push("/login");
+    } else {
+      setPlayingEpisode(ep);
+    }
+  };
 
   useEffect(() => {
     if (!item) return;
 
-    const calculateResumeInfo = () => {
-      const savedData = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-      let found = false;
+    let found = false;
 
-      if (item.type.toLowerCase() === 'movie' || item.type.toLowerCase() === 'pelicula') {
-        const url1 = item.videoUrl;
-        const url2 = processVideoUrl(item.videoUrl);
-        const progress = savedData[url1!] || savedData[url2!];
-        
-        if (progress && !progress.isFinished && progress.currentTime > 6) {
-          const h = Math.floor(progress.currentTime / 3600);
-          const m = Math.floor((progress.currentTime % 3600) / 60);
-          const timeText = h > 0 ? `${h}h ${m}m` : `${m}m`;
-          
-          setResumeInfo({ text: timeText, episode: null, isResuming: true });
-          found = true;
-        }
-      } else if (item.seasons) {
-        for (let sIndex = 0; sIndex < item.seasons.length; sIndex++) {
-          const season = item.seasons[sIndex];
-          for (let eIndex = 0; eIndex < season.episodes.length; eIndex++) {
-            const ep = season.episodes[eIndex];
-            const url1 = ep.videoUrl;
-            const url2 = processVideoUrl(ep.videoUrl);
-            const progress = savedData[url1] || savedData[url2];
-
-            if (progress && !progress.isFinished && progress.currentTime > 6) {
-              const cleanSeasonName = getCleanSeasonName(season.name, item.title);
-              setResumeInfo({
-                text: `${cleanSeasonName} - Ep ${eIndex + 1}`,
-                episode: ep,
-                isResuming: true
-              });
-              found = true;
-              break;
-            }
-          }
-          if (found) break;
-        }
-      }
+    if (item.type.toLowerCase() === 'movie' || item.type.toLowerCase() === 'pelicula') {
+      const url1 = item.videoUrl || "";
+      const url2 = processVideoUrl(item.videoUrl);
+      const progress = progressDict[url1] || progressDict[url2];
       
-      if (!found) setResumeInfo(null);
-    };
+      if (progress && !progress.isFinished && progress.currentTime > 6) {
+        const h = Math.floor(progress.currentTime / 3600);
+        const m = Math.floor((progress.currentTime % 3600) / 60);
+        const timeText = h > 0 ? `${h}h ${m}m` : `${m}m`;
+        
+        setResumeInfo({ text: timeText, episode: null, isResuming: true });
+        found = true;
+      }
+    } else if (item.seasons) {
+      for (let sIndex = 0; sIndex < item.seasons.length; sIndex++) {
+        const season = item.seasons[sIndex];
+        for (let eIndex = 0; eIndex < season.episodes.length; eIndex++) {
+          const ep = season.episodes[eIndex];
+          const url1 = ep.videoUrl || "";
+          const url2 = processVideoUrl(ep.videoUrl);
+          const progress = progressDict[url1] || progressDict[url2];
 
-    calculateResumeInfo();
-    window.addEventListener('lunix_progress_updated', calculateResumeInfo);
-    return () => window.removeEventListener('lunix_progress_updated', calculateResumeInfo);
-  }, [item]);
+          if (progress && !progress.isFinished && progress.currentTime > 6) {
+            const cleanSeasonName = getCleanSeasonName(season.name, item.title);
+            setResumeInfo({
+              text: `${cleanSeasonName} - Ep ${eIndex + 1}`,
+              episode: ep,
+              isResuming: true
+            });
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+    }
+    
+    if (!found) setResumeInfo(null);
+  }, [item, progressDict]);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -877,7 +910,6 @@ export default function DetailScreen() {
       try {
         setIsLoading(true);
         
-        // --- NUEVA CONEXIÓN A SUPABASE ---
         const { data, error: supabaseError } = await supabase
           .from('catalog')
           .select('*');
@@ -895,18 +927,14 @@ export default function DetailScreen() {
       }
     }
     fetchItemDetails();
+  }, [idParam, supabase]);
 
-    const savedList = localStorage.getItem("lunix_mylist");
-    if (savedList) setMyListIds(JSON.parse(savedList));
-  }, [idParam]);
-
-useEffect(() => {
+  useEffect(() => {
     if (item && (item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula") && item.videoUrl) {
       
       const currentVideoUrl = item.videoUrl;
-      
-      // duracion
       const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
+      
       if (cachedDurations[currentVideoUrl]) {
         setMovieDuration(cachedDurations[currentVideoUrl]);
         return;
@@ -919,7 +947,6 @@ useEffect(() => {
         if (vid.duration && vid.duration !== Infinity) {
           const durationText = formatMovieDuration(vid.duration);
           setMovieDuration(durationText);
-          
           const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
           updatedDurations[currentVideoUrl] = durationText;
           localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
@@ -928,13 +955,18 @@ useEffect(() => {
     }
   }, [item]);
 
-  const toggleMyList = () => {
+  const toggleMyList = async () => {
     if (!item) return;
+    if (!user) {
+      router.push("/login");
+      return;
+    }
     const newIds = myListIds.includes(item.id) 
       ? myListIds.filter(i => i !== item.id)
       : [...myListIds, item.id];
+    
     setMyListIds(newIds);
-    localStorage.setItem("lunix_mylist", JSON.stringify(newIds));
+    await supabase.from('user_data').update({ my_list: newIds }).eq('user_id', user.id);
   };
 
   const searchResults = allCatalog.filter(catalogItem => 
@@ -971,9 +1003,11 @@ useEffect(() => {
         <LunixPlayer 
           key={playingEpisode.videoUrl}
           episode={playingEpisode} 
-          item={item} 
+          item={item}
+          initialProgress={progressDict[playingEpisode.videoUrl] || progressDict[processVideoUrl(playingEpisode.videoUrl)]}
           onClose={() => setPlayingEpisode(null)} 
-          onNextEpisode={(ep) => setPlayingEpisode(ep)} 
+          onNextEpisode={(ep) => handlePlayRequest(ep)} 
+          onSaveProgress={handleSaveProgress}
         />
       )}
 
@@ -1023,7 +1057,8 @@ useEffect(() => {
           </div>
           
           <div className="relative flex items-center space-x-3">
-            <div className={`relative flex items-center transition-all duration-300 overflow-hidden ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC]' : 'w-10 sm:w-12 bg-transparent border border-transparent'}`}>
+            {/* Buscador */}
+            <div className={`relative flex items-center transition-all duration-300 ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC] overflow-hidden' : 'w-10 sm:w-12 bg-transparent border border-transparent overflow-visible'}`}>
               {isSearchOpen ? (
                  <>
                    <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-gray-400 ml-3 sm:ml-4 shrink-0" />
@@ -1042,6 +1077,48 @@ useEffect(() => {
                 </button>
               )}
             </div>
+
+            {/* Menú de Usuario */}
+            {user ? (
+              <div 
+                className="relative group/profile"
+                onMouseEnter={() => setIsProfileMenuOpen(true)}
+                onMouseLeave={() => setIsProfileMenuOpen(false)}
+              >
+                <button 
+                  onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#BB86FC] flex items-center justify-center text-black font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all"
+                >
+                  {userInitial}
+                </button>
+
+                <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
+                  <div className="flex flex-col">
+                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                      Perfil
+                    </button>
+                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                      Configuración
+                    </button>
+                    <div className="h-px bg-gray-800 my-1 w-full" />
+                    <button 
+                      onClick={handleLogout}
+                      className="px-5 py-3 text-sm font-bold text-red-500 hover:bg-red-500/10 text-left transition-colors"
+                    >
+                      Cerrar Sesión
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button 
+                onClick={() => router.push("/login")}
+                className="px-4 py-2 sm:px-6 sm:py-2.5 bg-[#BB86FC] text-black font-extrabold text-xs sm:text-sm rounded-full hover:scale-105 transition-transform"
+              >
+                Ingresar
+              </button>
+            )}
+
             <button 
               onClick={() => setIsMobileMenuOpen(true)} 
               className="p-2 sm:p-3 bg-black/40 backdrop-blur-md rounded-full hover:bg-[#BB86FC] hover:text-black transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700 md:hidden"
@@ -1136,15 +1213,15 @@ useEffect(() => {
                       onClick={() => {
                         if (resumeInfo?.isResuming) {
                           if (isMovie && item.videoUrl) {
-                            setPlayingEpisode({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
                           } else if (resumeInfo.episode) {
-                            setPlayingEpisode(resumeInfo.episode);
+                            handlePlayRequest(resumeInfo.episode);
                           }
                         } else {
                           if (isMovie && item.videoUrl) {
-                            setPlayingEpisode({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
                           } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
-                            setPlayingEpisode(item.seasons[0].episodes[0]);
+                            handlePlayRequest(item.seasons[0].episodes[0]);
                           }
                         }
                       }}
@@ -1237,7 +1314,8 @@ useEffect(() => {
                         <EpisodeItemCard 
                           key={episode.videoUrl || epIndex.toString()} 
                           episode={episode} 
-                          onClick={() => setPlayingEpisode(episode)} 
+                          progressData={progressDict[episode.videoUrl] || progressDict[processVideoUrl(episode.videoUrl)]}
+                          onClick={() => handlePlayRequest(episode)} 
                         />
                       ))}
                     </div>

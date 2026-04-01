@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/utils/supabase/client";
 import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS } from "@/lib/constants";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
@@ -162,7 +162,7 @@ function CategoryRow({ title, items, isPriority = false }: { title: string, item
                     fill 
                     className="object-cover" 
                     sizes="(max-width: 640px) 120px, 240px" 
-                    priority={isPriority && index < 8} // <-- AÑADIDO: Descarga urgente solo para los primeros 8 items de filas prioritarias
+                    priority={isPriority && index < 8} 
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-gray-500 font-bold">Lunix</div>
@@ -190,6 +190,7 @@ function CategoryRow({ title, items, isPriority = false }: { title: string, item
 // ============================================================================
 export default function Home() {
   const router = useRouter();
+  const [supabase] = useState(() => createClient());
   const mainScrollRef = useRef<HTMLDivElement>(null);
   
   // Splash Screen
@@ -205,22 +206,55 @@ export default function Home() {
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-
-  const [myListIds, setMyListIds] = useState<number[]>([]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  // --- DATOS DEL USUARIO ---
+  const [user, setUser] = useState<any>(null);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, { currentTime: number; duration: number; isFinished: boolean }>>({});
-
+  
+  // CARGAR USUARIO Y SUS DATOS DESDE SUPABASE
   useEffect(() => {
-    const loadProgress = () => {
-      const data = JSON.parse(localStorage.getItem('lunix_progress') || '{}');
-      setProgressDict(data);
+    const fetchUserAndData = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      const currentUser = session?.user || null;
+      setUser(currentUser);
+
+      if (currentUser) {
+        // Traer progreso y lista desde la nube
+        const { data, error } = await supabase.from('user_data').select('*').eq('user_id', currentUser.id).single();
+        if (data) {
+          setMyListIds(data.my_list || []);
+          setProgressDict(data.progress || {});
+        } else if (error && error.code === 'PGRST116') {
+          // Si el usuario no tiene fila en user_data, la creamos
+          await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
+        }
+      } else {
+        setMyListIds([]);
+        setProgressDict({});
+      }
     };
     
-    loadProgress();
-    window.addEventListener('lunix_progress_updated', loadProgress);
-    return () => window.removeEventListener('lunix_progress_updated', loadProgress);
-  }, []);
+    fetchUserAndData();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      fetchUserAndData();
+    });
+    return () => authListener.subscription.unsubscribe();
+  }, [supabase]);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setMyListIds([]);
+    setProgressDict({});
+    setIsProfileMenuOpen(false);
+    router.refresh();
+  };
+
+  const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
 
   const continueWatchingItems = useMemo(() => {
     const itemsMap = new Map();
@@ -306,17 +340,12 @@ export default function Home() {
       }
     }
     loadCatalog();
-    
-    const savedList = localStorage.getItem("lunix_mylist");
-    if (savedList) {
-      setMyListIds(JSON.parse(savedList));
-    }
 
     const savedCategory = sessionStorage.getItem("lunix_category");
     if (savedCategory) {
       setSelectedCategory(savedCategory);
     }
-  }, []);
+  }, [supabase]);
 
   const handleCategoryChange = (title: string) => {
     setSelectedCategory(title);
@@ -327,12 +356,18 @@ export default function Home() {
     sessionStorage.removeItem("lunix_return_focus"); 
   };
 
-  const toggleMyList = (id: number) => {
+  const toggleMyList = async (id: number) => {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
     const newIds = myListIds.includes(id) 
       ? myListIds.filter(i => i !== id) 
       : [...myListIds, id];
+    
     setMyListIds(newIds);
-    localStorage.setItem("lunix_mylist", JSON.stringify(newIds));
+    // Subir cambio a Supabase
+    await supabase.from('user_data').update({ my_list: newIds }).eq('user_id', user.id);
   };
 
   const currentCatalogList = (() => {
@@ -491,19 +526,19 @@ export default function Home() {
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#0F0F0F]">
         
-        <header className="absolute top-0 right-0 w-full h-24 flex items-center justify-between px-5 md:px-12 z-50 bg-gradient-to-b from-[#0F0F0F] via-[#0F0F0F]/80 to-transparent pointer-events-none">
-          <div className="md:hidden flex items-center space-x-2 pointer-events-auto">
-             <span className="text-white text-2xl font-extrabold">Lunix</span>
-             <span className="text-[#BB86FC] text-2xl font-extrabold">TV</span>
+        {/* ================= HEADER DEL HOME ================= */}
+        <header className="absolute top-0 w-full p-6 md:px-12 z-50 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
+          <div className="flex items-center space-x-2">
           </div>
-
-          <div className="flex items-center space-x-3 pointer-events-auto ml-auto">
-            <div className={`relative flex items-center transition-all duration-300 overflow-hidden ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E]/90 backdrop-blur-md rounded-full border border-[#BB86FC]' : 'w-10 sm:w-12 bg-transparent border border-transparent'}`}>
+          
+          <div className="relative flex items-center space-x-3">
+            {/* Buscador */}
+            <div className={`relative flex items-center transition-all duration-300 ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC] overflow-hidden' : 'w-10 sm:w-12 bg-transparent border border-transparent overflow-visible'}`}>
               {isSearchOpen ? (
                  <>
                    <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-gray-400 ml-3 sm:ml-4 shrink-0" />
                    <input
-                     type="text" autoFocus placeholder="Buscar en el catálogo..." value={searchQuery}
+                     type="text" autoFocus placeholder="Buscar..." value={searchQuery}
                      onChange={(e) => setSearchQuery(e.target.value)}
                      className="bg-transparent text-white w-full px-2 sm:px-3 py-2 sm:py-3 outline-none text-xs sm:text-sm placeholder-gray-500"
                    />
@@ -513,16 +548,58 @@ export default function Home() {
                  </>
               ) : (
                 <button onClick={() => setIsSearchOpen(true)} className="p-2 sm:p-3 bg-[#1E1E1E] rounded-full hover:bg-white/10 transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700">
-                  <Search className="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px] text-white" />
+                  <Search className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-white" />
                 </button>
               )}
             </div>
 
+            {/* Menú de Usuario */}
+            {user ? (
+              <div 
+                className="relative group/profile"
+                onMouseEnter={() => setIsProfileMenuOpen(true)}
+                onMouseLeave={() => setIsProfileMenuOpen(false)}
+              >
+                <button 
+                  onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#BB86FC] flex items-center justify-center text-black font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all"
+                >
+                  {userInitial}
+                </button>
+
+                {/* Dropdown del Perfil */}
+                <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
+                  <div className="flex flex-col">
+                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                      Perfil
+                    </button>
+                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                      Configuración
+                    </button>
+                    <div className="h-px bg-gray-800 my-1 w-full" />
+                    <button 
+                      onClick={handleLogout}
+                      className="px-5 py-3 text-sm font-bold text-red-500 hover:bg-red-500/10 text-left transition-colors"
+                    >
+                      Cerrar Sesión
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button 
+                onClick={() => router.push("/login")}
+                className="px-4 py-2 sm:px-6 sm:py-2.5 bg-[#BB86FC] text-black font-extrabold text-xs sm:text-sm rounded-full hover:scale-105 transition-transform"
+              >
+                Ingresar
+              </button>
+            )}
+
             <button 
               onClick={() => setIsMobileMenuOpen(true)} 
-              className="p-2 sm:p-3 bg-black/40 backdrop-blur-md rounded-full hover:bg-[#BB86FC] hover:text-black transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700 md:hidden"
+              className="p-2 sm:p-3 bg-black/40 backdrop-blur-md rounded-full hover:bg-[#BB86FC] hover:text-black transition-colors w-10 sm:w-12 h-10 sm:h-12 flex items-center justify-center text-white border border-gray-700 lg:hidden"
             >
-              <MenuIcon className="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]" />
+              <MenuIcon className="w-5 h-5 sm:w-[22px] sm:h-[22px]" />
             </button>
           </div>
         </header>
