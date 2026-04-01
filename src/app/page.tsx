@@ -501,7 +501,10 @@ export default function Home() {
         <div className="absolute inset-0 bg-black/70 z-[100] md:hidden" onClick={() => setIsMobileMenuOpen(false)}>
           <div className="w-64 h-full bg-[#151515] flex flex-col p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-8">
-              <div className="text-2xl font-extrabold">LunixTV</div>
+              <div className="flex items-center">
+                <span className="text-white text-2xl font-extrabold tracking-tight">Lunix</span>
+                <span className="text-[#BB86FC] text-2xl font-extrabold tracking-tight ml-1">TV</span>
+              </div>
               <button onClick={() => setIsMobileMenuOpen(false)}><X className="w-6 h-6 text-gray-400"/></button>
             </div>
             {CATEGORIES.map((category) => {
@@ -528,8 +531,15 @@ export default function Home() {
         
         {/* ================= HEADER DEL HOME ================= */}
         <header className="absolute top-0 w-full p-6 md:px-12 z-50 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
-          <div className="flex items-center space-x-2">
+          
+          {/* Logo visible solo en moviles */}
+          <div className="flex items-center space-x-2 md:hidden">
+             <span className="text-white text-xl sm:text-2xl font-extrabold tracking-tight">Lunix</span>
+             <span className="text-[#BB86FC] text-xl sm:text-2xl font-extrabold tracking-tight">TV</span>
           </div>
+
+          {/* Div invisible en moviles*/}
+          <div className="hidden md:flex items-center space-x-2"></div>
           
           <div className="relative flex items-center space-x-3">
             {/* Buscador */}

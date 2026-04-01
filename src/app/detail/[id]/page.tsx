@@ -84,7 +84,6 @@ const formatMovieDuration = (timeInSeconds: number) => {
   const m = Math.floor((timeInSeconds % 3600) / 60);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 };
-
 // ============================================================================
 // LUNIX PLAYER
 // ============================================================================
@@ -114,6 +113,7 @@ function LunixPlayer({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState(false); // <-- NUEVO: Estado para el menú de velocidad
   const previousVolume = useRef(1);
 
   const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
@@ -146,6 +146,7 @@ function LunixPlayer({
     setCurrentTime(0);
     setDuration(0);
     lastSavedTime.current = 0;
+    setIsSpeedMenuOpen(false); // Cerramos menú al cambiar episodio
   }, [episode.videoUrl]);
 
   const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
@@ -311,43 +312,47 @@ function LunixPlayer({
         .netflix-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
       `}} />
 
-      <video 
-        ref={videoRef}
-        src={processVideoUrl(episode.videoUrl)}
-        className="w-full h-full object-contain"
-        autoPlay
-        onTimeUpdate={(e) => {
-          const time = e.currentTarget.currentTime;
-          setCurrentTime(time);
-          
-          // Guardar cada 5 segundos en Supabase
-          if (time - lastSavedTime.current >= 5) {
-            lastSavedTime.current = time;
-            onSaveProgress(episode.videoUrl, time, e.currentTarget.duration);
-          }
-        }}
-        onLoadedMetadata={(e) => {
-          setDuration(e.currentTarget.duration);
-          if (initialProgress && !initialProgress.isFinished && initialProgress.currentTime > 0) {
-            e.currentTarget.currentTime = initialProgress.currentTime;
-            setCurrentTime(initialProgress.currentTime);
-          }
-        }}
-        onPlay={() => setIsPlaying(true)}
-        onPause={(e) => {
-          setIsPlaying(false);
-          onSaveProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
-        }}
-      />
+      <div 
+        className="absolute inset-0 z-0" 
+        onClick={() => setShowUI(!showUI)} // <-- CAMBIO 1: Clic en pantalla alterna UI
+      >
+        <video 
+          ref={videoRef}
+          src={processVideoUrl(episode.videoUrl)}
+          className="w-full h-full object-contain pointer-events-none" // <-- pointer-events-none para que el div capture el clic
+          autoPlay
+          onTimeUpdate={(e) => {
+            const time = e.currentTarget.currentTime;
+            setCurrentTime(time);
+            
+            if (time - lastSavedTime.current >= 5) {
+              lastSavedTime.current = time;
+              onSaveProgress(episode.videoUrl, time, e.currentTarget.duration);
+            }
+          }}
+          onLoadedMetadata={(e) => {
+            setDuration(e.currentTarget.duration);
+            if (initialProgress && !initialProgress.isFinished && initialProgress.currentTime > 0) {
+              e.currentTarget.currentTime = initialProgress.currentTime;
+              setCurrentTime(initialProgress.currentTime);
+            }
+          }}
+          onPlay={() => setIsPlaying(true)}
+          onPause={(e) => {
+            setIsPlaying(false);
+            onSaveProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
+          }}
+        />
+      </div>
 
-      <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 pointer-events-none ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCcw className="w-10 h-10 text-white mb-1" />
           <span className="text-white font-extrabold text-lg">{skipToast.text}</span>
         </div>
       </div>
 
-      <div className={`absolute top-0 bottom-0 right-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 ${skipToast.show && skipToast.type === 'forward' ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      <div className={`absolute top-0 bottom-0 right-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 pointer-events-none ${skipToast.show && skipToast.type === 'forward' ? 'opacity-100' : 'opacity-0'}`}>
         <div className="flex flex-col items-center bg-black/60 p-5 rounded-full backdrop-blur-md">
           <RotateCw className="w-10 h-10 text-white mb-1" />
           <span className="text-white font-extrabold text-lg">{skipToast.text}</span>
@@ -373,8 +378,8 @@ function LunixPlayer({
         </div>
       )}
 
-      <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 ${showUI ? "opacity-100" : "opacity-0"}`}>
-        <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
+      <div className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-300 pointer-events-none ${showUI ? "opacity-100" : "opacity-0"}`}>
+        <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center space-x-4 sm:space-x-6">
             <button onClick={() => {
               if (videoRef.current) {
@@ -393,12 +398,12 @@ function LunixPlayer({
           )}
         </div>
 
-        <div className="flex-1 w-full flex items-center justify-center cursor-pointer" onClick={togglePlay}>
-          <div className="flex items-center justify-center space-x-6 sm:space-x-12 cursor-default" onClick={(e) => e.stopPropagation()}>
+        <div className="flex-1 w-full flex items-center justify-center pointer-events-none">
+          <div className="flex items-center justify-center space-x-6 sm:space-x-12 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => { skip(-5); triggerSkipToast('backward', '-5s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
               <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
-            <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-3 sm:p-4 rounded-full">
+            <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-3 sm:p-4 rounded-full shadow-lg">
               {isPlaying ? <Pause className="w-9 h-9 sm:w-12 sm:h-12 fill-current" /> : <Play className="w-9 h-9 sm:w-12 sm:h-12 fill-current" />}
             </button>
             <button onClick={() => { skip(10); triggerSkipToast('forward', '+10s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
@@ -407,7 +412,7 @@ function LunixPlayer({
           </div>
         </div>
 
-        <div className="flex flex-col p-4 sm:p-8 bg-gradient-to-t from-black/90 to-transparent z-10" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-col p-4 sm:p-8 bg-gradient-to-t from-black/90 to-transparent z-10 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
           <input 
             type="range" min={0} max={duration || 100} value={currentTime} onChange={handleSeek}
             className="netflix-slider w-full h-1 rounded-lg cursor-pointer transition-all hover:h-1.5 outline-none mb-3 sm:mb-4"
@@ -421,7 +426,6 @@ function LunixPlayer({
               </button>
 
               <div className="group flex items-center h-full relative">
-                
                 <div className={`absolute bottom-[3.5rem] sm:bottom-[4.5rem] left-0 px-3 py-1.5 bg-black/70 backdrop-blur-md rounded-md border border-gray-600 text-white font-extrabold text-sm transition-all duration-300 pointer-events-none ${volToastData.show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}>
                   {volToastData.value}%
                 </div>
@@ -449,17 +453,29 @@ function LunixPlayer({
               )}
               <span className="text-gray-400 font-medium text-sm sm:text-lg tracking-wider border-l border-gray-600 pl-4 sm:pl-6">{formatTime(duration)}</span>
               
-              <div className="relative group/speed flex items-center">
-                <button className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2">
+              {/* CAMBIO 2: Menú de velocidad ahora responde a clics y oculta automáticamente al seleccionar */}
+              <div 
+                className="relative flex items-center"
+                onMouseEnter={() => setIsSpeedMenuOpen(true)}
+                onMouseLeave={() => setIsSpeedMenuOpen(false)}
+              >
+                <button 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsSpeedMenuOpen(!isSpeedMenuOpen);
+                  }}
+                  className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2"
+                >
                   <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
-                <div className="absolute bottom-full right-1/2 translate-x-1/2 mb-4 opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl">
+                <div className={`absolute bottom-full right-1/2 translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl ${isSpeedMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}>
                   {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
                     <button
                       key={rate}
                       onClick={(e) => {
                         e.stopPropagation();
                         setPlaybackSpeed(rate);
+                        setIsSpeedMenuOpen(false); // Cierra el menú al seleccionar en móvil
                       }}
                       className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                     >
@@ -479,7 +495,6 @@ function LunixPlayer({
     </div>
   );
 }
-
 // ============================================================================
 // Tarjeta de Episodio
 // ============================================================================
