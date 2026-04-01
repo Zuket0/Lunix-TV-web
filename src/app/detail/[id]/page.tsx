@@ -475,7 +475,7 @@ function LunixPlayer({
                       onClick={(e) => {
                         e.stopPropagation();
                         setPlaybackSpeed(rate);
-                        setIsSpeedMenuOpen(false); // Cierra el menú al seleccionar en móvil
+                        setIsSpeedMenuOpen(false);
                       }}
                       className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                     >
@@ -788,9 +788,10 @@ export default function DetailScreen() {
   
   const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
-  const [movieDuration, setMovieDuration] = useState<string | null>(null);
+const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
   const [resumeInfo, setResumeInfo] = useState<{ text: string, episode: Episode | null, isResuming: boolean } | null>(null);
+  const [isDescExpanded, setIsDescExpanded] = useState(false);
 
   // --- ESTADOS PARA USUARIO Y MENÚ ---
   const [user, setUser] = useState<any>(null);
@@ -1171,7 +1172,7 @@ export default function DetailScreen() {
           <div className="w-full max-w-[1700px] mx-auto flex flex-col lg:flex-row h-full">
             
             {!selectedSeason && (
-              <div className="w-full h-1/2 lg:w-1/2 lg:h-full flex flex-col overflow-y-auto pr-2 md:pr-8 pl-5 md:pl-12 pt-6 lg:pt-16 pb-6 lg:pb-12 custom-scrollbar-purple border-b lg:border-b-0 lg:border-r border-gray-800/50 shrink-0">
+              <div className="w-full h-[60%] lg:w-1/2 lg:h-full flex flex-col overflow-y-auto pr-2 md:pr-8 pl-5 md:pl-12 pt-6 lg:pt-16 pb-6 lg:pb-12 custom-scrollbar-purple border-b lg:border-b-0 lg:border-r border-gray-800/50 shrink-0">
                 
                 <div className="flex flex-row items-center justify-between gap-4 mb-4 md:mb-6 w-full shrink-0">
                   <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold leading-tight tracking-tight line-clamp-2">{item.title}</h1>
@@ -1212,9 +1213,18 @@ export default function DetailScreen() {
                   ))}
                 </div>
 
-                <p className="text-gray-300 text-sm sm:text-base md:text-lg leading-relaxed text-justify mb-6 md:mb-8 max-w-3xl shrink font-medium">
-                  {item.description}
-                </p>
+                {/* SINOPSIS CON LÓGICA DE VER MÁS EN MÓVILES */}
+                <div className="mb-6 md:mb-8 shrink-0 max-w-3xl">
+                  <p className={`text-gray-300 text-sm sm:text-base md:text-lg leading-relaxed text-justify font-medium transition-all duration-300 ${!isDescExpanded ? 'line-clamp-3 md:line-clamp-none' : ''}`}>
+                    {item.description}
+                  </p>
+                  <button 
+                    onClick={() => setIsDescExpanded(!isDescExpanded)}
+                    className="text-[#BB86FC] font-bold text-xs sm:text-sm mt-2 md:hidden hover:underline tracking-wide uppercase"
+                  >
+                    {isDescExpanded ? "Ver menos" : "Ver más..."}
+                  </button>
+                </div>
 
                 {/* --- BOTON REPRODUCIR --- */}
                 <div className="flex flex-col items-start shrink-0 pb-4 mt-2">
@@ -1259,7 +1269,7 @@ export default function DetailScreen() {
               </div>
             )}
 
-            <div className={`w-full flex flex-col overflow-y-auto overflow-x-hidden pt-6 lg:pt-12 pb-10 lg:pb-12 custom-scrollbar-purple ${selectedSeason ? "h-full lg:w-full lg:border-r-0" : "h-1/2 lg:h-full lg:w-1/2"}`}>
+            <div className={`w-full flex flex-col overflow-y-auto overflow-x-hidden pt-6 lg:pt-12 pb-10 lg:pb-12 custom-scrollbar-purple ${selectedSeason ? "h-full lg:w-full lg:border-r-0" : "h-[40%] lg:h-full lg:w-1/2"}`}>
               
               {isMovie && (
                 <div className="flex flex-col w-full shrink-0 px-5 md:px-10">
