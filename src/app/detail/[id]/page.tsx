@@ -16,6 +16,7 @@ interface Episode {
   videoUrl: string;
   imageUrl: string;
   duration?: string;
+  audio?: string;
 }
 
 interface Season {
@@ -38,6 +39,7 @@ interface CatalogItem {
   trailerUrl?: string;
   videoUrl?: string;
   seasons?: Season[];
+  audio?: string;
 }
 
 const CATEGORIES = [
@@ -575,7 +577,9 @@ function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode;
       </div>
       <div className="pl-4 sm:p-4 flex flex-col flex-1 justify-center sm:justify-between bg-transparent sm:bg-[#1E1E1E]">
         <h4 className="text-white text-sm sm:text-base font-semibold group-hover:text-[#BB86FC] transition-colors line-clamp-2">{episode.title}</h4>
-        <div className="flex items-center text-[10px] sm:text-xs text-gray-400 sm:text-gray-500 mt-1 sm:mt-3 shrink-0"><span>Subtitulado</span></div>
+        <div className="flex items-center text-[10px] sm:text-xs text-gray-400 sm:text-gray-500 mt-1 sm:mt-3 shrink-0">
+          <span>{episode.audio || "Doblado"}</span>
+        </div>
       </div>
     </div>
   );
@@ -1094,7 +1098,7 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
               )}
             </div>
 
-            {/* Menú de Usuario */}
+            {/* Menu de Usuario */}
             {user ? (
               <div 
                 className="relative group/profile"
@@ -1197,6 +1201,13 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                       <span>{movieDuration}</span>
                     </>
                   )}
+                  {/* Mostrar idioma solo en pelicula */}
+                  {isMovie && (
+                    <>
+                      <span>•</span>
+                      <span>{item.audio || "Doblado"}</span>
+                    </>
+                  )}
                 </div>
 
                 <p className="text-sm sm:text-base text-gray-400 font-medium mb-4 md:mb-5 shrink-0">
@@ -1213,7 +1224,7 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                   ))}
                 </div>
 
-                {/* SINOPSIS CON LÓGICA DE VER MÁS EN MÓVILES */}
+                {/* SINOPSIS CON LOGICA DE VER MAS EN MOVILES */}
                 <div className="mb-6 md:mb-8 shrink-0 max-w-3xl">
                   <p className={`text-gray-300 text-sm sm:text-base md:text-lg leading-relaxed text-justify font-medium transition-all duration-300 ${!isDescExpanded ? 'line-clamp-3 md:line-clamp-none' : ''}`}>
                     {item.description}
