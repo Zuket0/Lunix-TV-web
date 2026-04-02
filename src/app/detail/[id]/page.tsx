@@ -7,7 +7,7 @@ import { createClient } from "@/utils/supabase/client";
 import { DICTIONARY} from "@/lib/constants";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
-  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye
+  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles
 } from "lucide-react";
 
 interface Episode {
@@ -17,6 +17,7 @@ interface Episode {
   imageUrl: string;
   duration?: string;
   audio?: string;
+  subtitle_url?: string;
 }
 
 interface Season {
@@ -40,6 +41,7 @@ interface CatalogItem {
   videoUrl?: string;
   seasons?: Season[];
   audio?: string;
+  subtitle_url?: string;
 }
 
 const CATEGORIES = [
@@ -115,7 +117,10 @@ function LunixPlayer({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState(false); // <-- NUEVO: Estado para el menú de velocidad
+  const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<'main' | 'speed' | 'subtitles'>('main');
+  const [isSubtitlesEnabled, setIsSubtitlesEnabled] = useState(false);
+  const [localSubtitleUrl, setLocalSubtitleUrl] = useState<string | null>(null);
   const previousVolume = useRef(1);
 
   const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
@@ -143,12 +148,72 @@ function LunixPlayer({
 
   const hasAutoSkipped = useRef(false);
 
+  // === EVADIR CORS Y CONVERTIR A VTT ===
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    
+    async function loadSubtitles() {
+      if (!episode.subtitle_url) {
+        setLocalSubtitleUrl(null);
+        return;
+      }
+      try {
+        const response = await fetch(processVideoUrl(episode.subtitle_url));
+        if (!response.ok) throw new Error("No se pudo cargar el subtítulo");
+        
+        // --- DETECCION CHAU SIMBOLOS RAROS ---
+        const buffer = await response.arrayBuffer();
+        let rawText = '';
+        try {
+          // UTF-8 estricto
+          const decoder = new TextDecoder('utf-8', { fatal: true });
+          rawText = decoder.decode(buffer);
+        } catch (e) {
+          const fallbackDecoder = new TextDecoder('windows-1252');
+          rawText = fallbackDecoder.decode(buffer);
+        }
+       
+        rawText = rawText.replace(/\r\n|\r/g, '\n').trim();
+        
+        let vttText = "WEBVTT\n\n";     
+        const blocks = rawText.split(/\n{2,}/);
+        
+        blocks.forEach(block => {
+          const lines = block.split('\n');
+          
+          const timeLineIndex = lines.findIndex(line => line.includes('-->'));
+          
+          if (timeLineIndex !== -1) {
+            const timeLine = lines[timeLineIndex].replace(/,/g, '.');
+            
+            const textLines = lines.slice(timeLineIndex + 1).filter(l => l.trim() !== '').join('\n');
+            
+            vttText += timeLine + '\n' + textLines + '\n\n';
+          }
+        });
+
+        const blob = new Blob([vttText], { type: "text/vtt" });
+        objectUrl = URL.createObjectURL(blob);
+        setLocalSubtitleUrl(objectUrl);
+      } catch (error) {
+        console.error("Error cargando subtítulos:", error);
+      }
+    }
+    
+    loadSubtitles();
+
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [episode.subtitle_url]);
+
   useEffect(() => {
     hasAutoSkipped.current = false;
     setCurrentTime(0);
     setDuration(0);
     lastSavedTime.current = 0;
-    setIsSpeedMenuOpen(false); // Cerramos menú al cambiar episodio
+    setIsSettingsMenuOpen(false);
+    setActiveMenu('main');
   }, [episode.videoUrl]);
 
   const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
@@ -312,21 +377,52 @@ function LunixPlayer({
         .netflix-slider { -webkit-appearance: none; appearance: none; background: transparent; }
         .netflix-slider::-webkit-slider-thumb { -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%; background: #BB86FC; cursor: pointer; transition: transform 0.1s; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
         .netflix-slider::-webkit-slider-thumb:hover { transform: scale(1.3); }
+        
+        /* === ESTILO DE SUBS === */
+        ::cue { 
+          background: transparent !important; 
+          color: white; 
+          font-family: 'Inter', sans-serif;
+          font-size: 1.5rem; 
+          font-weight: 800;
+          line-height: 1.2;
+          
+          /* Contorno negro y sombra */
+          text-shadow: 
+            -1.5px -1.5px 0 #000,  1.5px -1.5px 0 #000,
+            -1.5px  1.5px 0 #000,  1.5px  1.5px 0 #000,
+             3px  3px 5px rgba(0,0,0,0.9);
+        }
+
+        video::-webkit-media-text-track-display {
+          transition: transform 0.3s ease-in-out;
+          transform: translateY(-20px);
+        }
+
+        /* Si el video tiene el HUD, subir todo el bloque */
+        video.hud-visible::-webkit-media-text-track-display {
+          transform: translateY(-110px);
+        }
+
+        @media (max-width: 640px) {
+          ::cue { font-size: 1.1rem; }
+          video::-webkit-media-text-track-display { transform: translateY(-15px); }
+          video.hud-visible::-webkit-media-text-track-display { transform: translateY(-85px); }
+        }
       `}} />
 
       <div 
         className="absolute inset-0 z-0" 
-        onClick={() => setShowUI(!showUI)} // <-- CAMBIO 1: Clic en pantalla alterna UI
+        onClick={() => setShowUI(!showUI)} 
       >
         <video 
           ref={videoRef}
           src={processVideoUrl(episode.videoUrl)}
-          className="w-full h-full object-contain pointer-events-none" // <-- pointer-events-none para que el div capture el clic
+          className={`w-full h-full object-contain pointer-events-none transition-all duration-300 ${showUI ? "hud-visible" : "hud-hidden"}`} 
           autoPlay
           onTimeUpdate={(e) => {
             const time = e.currentTarget.currentTime;
             setCurrentTime(time);
-            
             if (time - lastSavedTime.current >= 5) {
               lastSavedTime.current = time;
               onSaveProgress(episode.videoUrl, time, e.currentTarget.duration);
@@ -344,7 +440,18 @@ function LunixPlayer({
             setIsPlaying(false);
             onSaveProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
           }}
-        />
+        >
+          {/* INYECCION DE SUBTITULOS LOCALES */}
+          {localSubtitleUrl && isSubtitlesEnabled && (
+            <track 
+              kind="subtitles" 
+              src={localSubtitleUrl} 
+              srcLang="es" 
+              label="Español" 
+              default 
+            />
+          )}
+        </video>
       </div>
 
       <div className={`absolute top-0 bottom-0 left-0 w-1/3 flex items-center justify-center transition-opacity duration-300 z-50 pointer-events-none ${skipToast.show && skipToast.type === 'backward' ? 'opacity-100' : 'opacity-0'}`}>
@@ -455,35 +562,111 @@ function LunixPlayer({
               )}
               <span className="text-gray-400 font-medium text-sm sm:text-lg tracking-wider border-l border-gray-600 pl-4 sm:pl-6">{formatTime(duration)}</span>
               
-              {/* CAMBIO 2: Menú de velocidad ahora responde a clics y oculta automáticamente al seleccionar */}
               <div 
                 className="relative flex items-center"
-                onMouseEnter={() => setIsSpeedMenuOpen(true)}
-                onMouseLeave={() => setIsSpeedMenuOpen(false)}
+                onMouseEnter={() => setIsSettingsMenuOpen(true)}
+                onMouseLeave={() => {
+                  setIsSettingsMenuOpen(false);
+                  setTimeout(() => setActiveMenu('main'), 300);
+                }}
               >
                 <button 
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsSpeedMenuOpen(!isSpeedMenuOpen);
+                    setIsSettingsMenuOpen(!isSettingsMenuOpen);
+                    if (!isSettingsMenuOpen) setActiveMenu('main');
                   }}
                   className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2"
                 >
                   <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
-                <div className={`absolute bottom-full right-1/2 translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl ${isSpeedMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}>
-                  {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
-                    <button
-                      key={rate}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPlaybackSpeed(rate);
-                        setIsSpeedMenuOpen(false);
-                      }}
-                      className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
-                    >
-                      {rate}x
-                    </button>
-                  ))}
+                
+                <div className={`absolute bottom-full right-0 sm:right-1/2 sm:translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl w-60 ${isSettingsMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2'}`} onClick={(e) => e.stopPropagation()}>
+                  
+                  {/* MENÚ PRINCIPAL */}
+                  {activeMenu === 'main' && (
+                    <div className="flex flex-col py-2">
+                      <button 
+                        onClick={() => setActiveMenu('speed')}
+                        className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors"
+                      >
+                        <span>Velocidad</span>
+                        <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
+                          {playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`} <ChevronRight className="w-4 h-4 ml-1" />
+                        </div>
+                      </button>
+                      <button 
+                        onClick={() => setActiveMenu('subtitles')}
+                        className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors"
+                      >
+                        <span>Subtítulos</span>
+                        <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
+                          {/* Dinámico según el estado */}
+                          {isSubtitlesEnabled ? 'Español' : 'Desactivado'} <ChevronRight className="w-4 h-4 ml-1" />
+                        </div>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* SUBMENÚ: VELOCIDAD */}
+                  {activeMenu === 'speed' && (
+                    <div className="flex flex-col py-2">
+                      <button 
+                        onClick={() => setActiveMenu('main')}
+                        className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4 mr-2" /> Velocidad
+                      </button>
+                      {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
+                        <button
+                          key={rate}
+                          onClick={() => {
+                            setPlaybackSpeed(rate);
+                            setIsSettingsMenuOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                        >
+                          {rate === 1 ? 'Normal' : `${rate}x`}
+                          {playbackSpeed === rate && <Check className="w-4 h-4" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* SUBMENÚ: SUBTÍTULOS */}
+                  {activeMenu === 'subtitles' && (
+                    <div className="flex flex-col py-2">
+                      <button 
+                        onClick={() => setActiveMenu('main')}
+                        className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4 mr-2" /> Subtítulos
+                      </button>
+                      
+                      <button
+                        onClick={() => {
+                          setIsSubtitlesEnabled(false);
+                          setIsSettingsMenuOpen(false);
+                        }}
+                        className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${!isSubtitlesEnabled ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                      >
+                        Desactivado {!isSubtitlesEnabled && <Check className="w-4 h-4" />}
+                      </button>
+                      
+                      {episode.subtitle_url && (
+                        <button
+                          onClick={() => {
+                            setIsSubtitlesEnabled(true);
+                            setIsSettingsMenuOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${isSubtitlesEnabled ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                        >
+                          Español {isSubtitlesEnabled && <Check className="w-4 h-4" />}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                 </div>
               </div>
 
@@ -832,7 +1015,7 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
     return () => authListener.subscription.unsubscribe();
   }, [supabase]);
 
-  // Sincronización de progreso a Supabase
+  // Sincronizacion de progreso a Supabase
   const handleSaveProgress = async (url: string, time: number, duration: number) => {
     if (!user || !duration || duration === 0) return;
 
@@ -866,7 +1049,7 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
   const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
 
-  // --- LÓGICA DE PROTECCIÓN (LOGIN) ---
+  // --- LOGIN ---
   const handlePlayRequest = async (ep: Episode) => {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
@@ -1249,13 +1432,13 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                       onClick={() => {
                         if (resumeInfo?.isResuming) {
                           if (isMovie && item.videoUrl) {
-                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image, subtitle_url: item.subtitle_url });
                           } else if (resumeInfo.episode) {
                             handlePlayRequest(resumeInfo.episode);
                           }
                         } else {
                           if (isMovie && item.videoUrl) {
-                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image });
+                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image, subtitle_url: item.subtitle_url });
                           } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
                             handlePlayRequest(item.seasons[0].episodes[0]);
                           }
