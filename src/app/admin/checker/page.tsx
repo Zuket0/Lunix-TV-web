@@ -1,0 +1,188 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { createClient } from "@/utils/supabase/client";
+import { checkVideoUrl } from "./actions";
+import { Play, Check, X, AlertTriangle, Loader2, Clock3, Trash2 } from "lucide-react";
+
+interface LinkItem {
+  title: string;
+  url: string;
+  type: string;
+  status: number | string | null;
+}
+
+const STORAGE_KEY = "lunix_last_checker_result";
+
+export default function AdminCheckerScreen() {
+  const [supabase] = useState(() => createClient());
+  const [links, setLinks] = useState<LinkItem[]>([]);
+  const [isScanning, setIsScanning] = useState(false);
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  // CARGAR DATOS
+  useEffect(() => {
+    async function loadInitialData() {
+      const savedResult = localStorage.getItem(STORAGE_KEY);
+      
+      if (savedResult) {
+        setLinks(JSON.parse(savedResult));
+        return;
+      }
+
+      const { data, error } = await supabase.from('catalog').select('*');
+      if (error || !data) return;
+
+      const extractedLinks: LinkItem[] = [];
+      data.forEach((item: any) => {
+        if ((item.type === 'movie' || item.type === 'pelicula') && item.videoUrl) {
+          extractedLinks.push({ title: item.title, url: item.videoUrl, type: 'Película', status: null });
+        } else if (item.seasons) {
+          item.seasons.forEach((season: any) => {
+            season.episodes.forEach((ep: any, index: number) => {
+              if (ep.videoUrl) {
+                extractedLinks.push({ 
+                  title: `${item.title} - ${season.name} - Ep ${index + 1}`, 
+                  url: ep.videoUrl, 
+                  type: 'Episodio', 
+                  status: null 
+                });
+              }
+            });
+          });
+        }
+      });
+      setLinks(extractedLinks);
+    }
+    loadInitialData();
+  }, [supabase]);
+
+  // GUARDAR EN LOCALSTORAGE
+  useEffect(() => {
+    if (links.length > 0) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(links));
+    }
+  }, [links]);
+
+  // ESCANEO
+  useEffect(() => {
+    async function processNext() {
+      if (!isScanning || currentIndex >= links.length) {
+        setIsScanning(false);
+        return;
+      }
+      const currentLink = links[currentIndex];
+      const resultStatus = await checkVideoUrl(currentLink.url);
+
+      setLinks(prev => {
+        const newLinks = [...prev];
+        newLinks[currentIndex].status = resultStatus;
+        return newLinks;
+      });
+      setCurrentIndex(prev => prev + 1);
+    }
+    processNext();
+  }, [isScanning, currentIndex, links]);
+
+  const startScan = () => {
+    if (links.length === 0) return;
+    setCurrentIndex(0);
+    setLinks(prev => prev.map(l => ({ ...l, status: null })));
+    setIsScanning(true);
+  };
+
+  const clearHistory = () => {
+    if (confirm("¿Seguro que quieres borrar el historial de análisis? Esto reseteará la lista.")) {
+      localStorage.removeItem(STORAGE_KEY);
+      window.location.reload();
+    }
+  };
+
+  const getStatusUI = (status: number | string | null) => {
+    if (status === null) return <span className="text-gray-500 font-medium">- Pendiente -</span>;
+    if (status === 200 || status === 302) return <div className="flex items-center text-green-500"><Check className="w-5 h-5 mr-1"/> OK</div>;
+    if (status === 404 || status === 410) return <div className="flex items-center text-red-500"><X className="w-5 h-5 mr-1"/> Borrado</div>;
+    if (status === 500 || status === 503) return <div className="flex items-center text-yellow-500"><AlertTriangle className="w-5 h-5 mr-1"/> Saturado</div>;
+    if (status === 'TIMEOUT') return <div className="flex items-center text-orange-500"><Clock3 className="w-5 h-5 mr-1"/> No responde</div>;
+    return <div className="flex items-center text-gray-400"><AlertTriangle className="w-5 h-5 mr-1"/> {status}</div>;
+  };
+
+  return (
+    <div className="flex flex-col h-full p-8">
+      <div className="flex items-center justify-between mb-8 border-b border-gray-800 pb-6 shrink-0">
+        <div>
+          <h1 className="text-3xl font-extrabold text-[#BB86FC] tracking-tight">Radar de Enlaces</h1>
+          <p className="text-gray-400 mt-2">Los resultados se guardan automáticamente en este navegador.</p>
+        </div>
+        
+        <div className="flex items-center space-x-4">
+          <button 
+            onClick={clearHistory}
+            className="p-3 rounded-md bg-gray-800 text-gray-400 hover:text-red-500 transition-colors"
+            title="Borrar memoria del radar"
+          >
+            <Trash2 className="w-5 h-5" />
+          </button>
+          
+          <button 
+            onClick={isScanning ? () => setIsScanning(false) : startScan}
+            className={`flex items-center px-6 py-3 rounded-md font-bold transition-all ${isScanning ? 'bg-red-500/20 text-red-500 hover:bg-red-500/30' : 'bg-[#BB86FC] text-black hover:scale-105'}`}
+          >
+            {isScanning ? (
+              <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Detener</>
+            ) : (
+              <><Play className="w-5 h-5 mr-2 fill-current" /> Iniciar Nuevo Escaneo</>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Tarjetas de estadísticas */}
+      <div className="grid grid-cols-4 gap-4 mb-8 shrink-0">
+        <div className="bg-[#151515] p-4 rounded-xl border border-gray-800">
+          <div className="text-gray-400 text-sm">Analizados en sesión</div>
+          <div className="text-2xl font-bold mt-1">{currentIndex} / {links.length}</div>
+        </div>
+        <div className="bg-[#151515] p-4 rounded-xl border border-green-900/30">
+          <div className="text-green-500 text-sm">Operativos</div>
+          <div className="text-2xl font-bold mt-1 text-green-500">{links.filter(l => l.status === 200 || l.status === 302).length}</div>
+        </div>
+        <div className="bg-[#151515] p-4 rounded-xl border border-red-900/30">
+          <div className="text-red-500 text-sm">Caídos</div>
+          <div className="text-2xl font-bold mt-1 text-red-500">{links.filter(l => l.status === 404 || l.status === 410).length}</div>
+        </div>
+        <div className="bg-[#151515] p-4 rounded-xl border border-yellow-900/30">
+          <div className="text-yellow-500 text-sm">Problemas</div>
+          <div className="text-2xl font-bold mt-1 text-yellow-500">{links.filter(l => l.status === 500 || l.status === 'TIMEOUT').length}</div>
+        </div>
+      </div>
+
+      {/* Tabla */}
+      <div className="flex-1 bg-[#151515] border border-gray-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
+        <div className="bg-[#1E1E1E] border-b border-gray-800 shrink-0">
+          <div className="grid grid-cols-12 px-4 py-3 text-gray-400 font-medium text-sm">
+            <div className="col-span-6">Título</div>
+            <div className="col-span-3">Tipo</div>
+            <div className="col-span-3">Último Estado</div>
+          </div>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto custom-scrollbar-purple">
+          {links.map((link, index) => (
+            <div 
+              key={index} 
+              className={`grid grid-cols-12 px-4 py-3 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center ${currentIndex === index && isScanning ? 'bg-[#BB86FC]/5' : ''}`}
+            >
+              <div className="col-span-6 text-sm pr-4 truncate" title={link.url}>
+                {currentIndex === index && isScanning ? <Loader2 className="inline w-4 h-4 mr-2 animate-spin text-[#BB86FC]" /> : null}
+                {link.title}
+              </div>
+              <div className="col-span-3 text-sm text-gray-400">{link.type}</div>
+              <div className="col-span-3 font-bold text-sm">{getStatusUI(link.status)}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

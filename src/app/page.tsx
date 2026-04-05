@@ -228,7 +228,7 @@ export default function Home() {
           setMyListIds(data.my_list || []);
           setProgressDict(data.progress || {});
         } else if (error && error.code === 'PGRST116') {
-          // Si el usuario no tiene fila en user_data, la creamos
+          // Si el usuario no tiene fila en user_data, se crea
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
       } else {
@@ -326,9 +326,10 @@ export default function Home() {
         setError(null);
         
         const { data, error: supabaseError } = await supabase
-          .from('catalog')
-          .select('*')
-          .order('id', { ascending: true });
+          .from('catalog')
+          .select('*')
+          .eq('is_active', true) 
+          .order('id', { ascending: true });
           
         if (supabaseError) throw new Error(supabaseError.message);
         
@@ -390,7 +391,7 @@ export default function Home() {
     if (selectedCategory === "Mi Lista") return [];
 
     const heroSelection: Record<string, number[]> = {
-      "Descubrir": [6, 10, 16, 19],
+      "Descubrir": [20, 10, 16, 19],
       "Películas": [1, 2, 3, 4],
       "Series": [1001, 1002, 1003, 1004],
       "Anime": [2001, 2002, 2003, 2004]
