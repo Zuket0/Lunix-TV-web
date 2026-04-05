@@ -26,7 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   // Si es admin, hola
   return (
-    <div className="flex h-screen bg-[#0F0F0F] text-white overflow-hidden font-sans">
+    <div className="flex flex-col md:flex-row h-screen bg-[#0F0F0F] text-white overflow-hidden font-sans">
       <style dangerouslySetInnerHTML={{__html: `
         .custom-scrollbar-purple::-webkit-scrollbar { width: 8px; height: 8px; }
         .custom-scrollbar-purple::-webkit-scrollbar-track { background: #151515; border-radius: 10px; margin-block: 5px; }

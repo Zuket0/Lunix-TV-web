@@ -108,62 +108,63 @@ export default function AdminCheckerScreen() {
   };
 
   return (
-    <div className="flex flex-col h-full p-8">
-      <div className="flex items-center justify-between mb-8 border-b border-gray-800 pb-6 shrink-0">
+    <div className="flex flex-col h-full p-4 md:p-8 overflow-hidden">
+      {/* Cabecera */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 border-b border-gray-800 pb-4 md:pb-6 shrink-0 gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-[#BB86FC] tracking-tight">Radar de Enlaces</h1>
-          <p className="text-gray-400 mt-2">Los resultados se guardan automáticamente en este navegador.</p>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-[#BB86FC] tracking-tight">Radar de Enlaces</h1>
+          <p className="text-gray-400 mt-1 md:mt-2 text-sm md:text-base">Resultados guardados en navegador.</p>
         </div>
         
-        <div className="flex items-center space-x-4">
+        <div className="flex items-center space-x-3">
           <button 
             onClick={clearHistory}
             className="p-3 rounded-md bg-gray-800 text-gray-400 hover:text-red-500 transition-colors"
-            title="Borrar memoria del radar"
+            title="Borrar memoria"
           >
             <Trash2 className="w-5 h-5" />
           </button>
           
           <button 
             onClick={isScanning ? () => setIsScanning(false) : startScan}
-            className={`flex items-center px-6 py-3 rounded-md font-bold transition-all ${isScanning ? 'bg-red-500/20 text-red-500 hover:bg-red-500/30' : 'bg-[#BB86FC] text-black hover:scale-105'}`}
+            className={`flex-1 md:flex-none flex justify-center items-center px-4 py-3 md:px-6 rounded-md font-bold transition-all text-sm md:text-base ${isScanning ? 'bg-red-500/20 text-red-500 hover:bg-red-500/30' : 'bg-[#BB86FC] text-black hover:scale-105'}`}
           >
             {isScanning ? (
-              <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Detener</>
+              <><Loader2 className="w-4 h-4 md:w-5 md:h-5 mr-2 animate-spin" /> Detener</>
             ) : (
-              <><Play className="w-5 h-5 mr-2 fill-current" /> Iniciar Nuevo Escaneo</>
+              <><Play className="w-4 h-4 md:w-5 md:h-5 mr-2 fill-current" /> Iniciar Escaneo</>
             )}
           </button>
         </div>
       </div>
 
       {/* Tarjetas de estadísticas */}
-      <div className="grid grid-cols-4 gap-4 mb-8 shrink-0">
-        <div className="bg-[#151515] p-4 rounded-xl border border-gray-800">
-          <div className="text-gray-400 text-sm">Analizados en sesión</div>
-          <div className="text-2xl font-bold mt-1">{currentIndex} / {links.length}</div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6 shrink-0">
+        <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-gray-800">
+          <div className="text-gray-400 text-xs md:text-sm">Analizados</div>
+          <div className="text-xl md:text-2xl font-bold mt-1">{currentIndex} / {links.length}</div>
         </div>
-        <div className="bg-[#151515] p-4 rounded-xl border border-green-900/30">
-          <div className="text-green-500 text-sm">Operativos</div>
-          <div className="text-2xl font-bold mt-1 text-green-500">{links.filter(l => l.status === 200 || l.status === 302).length}</div>
+        <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-green-900/30">
+          <div className="text-green-500 text-xs md:text-sm">Operativos</div>
+          <div className="text-xl md:text-2xl font-bold mt-1 text-green-500">{links.filter(l => l.status === 200 || l.status === 302).length}</div>
         </div>
-        <div className="bg-[#151515] p-4 rounded-xl border border-red-900/30">
-          <div className="text-red-500 text-sm">Caídos</div>
-          <div className="text-2xl font-bold mt-1 text-red-500">{links.filter(l => l.status === 404 || l.status === 410).length}</div>
+        <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-red-900/30">
+          <div className="text-red-500 text-xs md:text-sm">Caídos</div>
+          <div className="text-xl md:text-2xl font-bold mt-1 text-red-500">{links.filter(l => l.status === 404 || l.status === 410).length}</div>
         </div>
-        <div className="bg-[#151515] p-4 rounded-xl border border-yellow-900/30">
-          <div className="text-yellow-500 text-sm">Problemas</div>
-          <div className="text-2xl font-bold mt-1 text-yellow-500">{links.filter(l => l.status === 500 || l.status === 'TIMEOUT').length}</div>
+        <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-yellow-900/30">
+          <div className="text-yellow-500 text-xs md:text-sm">Problemas</div>
+          <div className="text-xl md:text-2xl font-bold mt-1 text-yellow-500">{links.filter(l => l.status === 500 || l.status === 'TIMEOUT').length}</div>
         </div>
       </div>
 
       {/* Tabla */}
       <div className="flex-1 bg-[#151515] border border-gray-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
         <div className="bg-[#1E1E1E] border-b border-gray-800 shrink-0">
-          <div className="grid grid-cols-12 px-4 py-3 text-gray-400 font-medium text-sm">
-            <div className="col-span-6">Título</div>
-            <div className="col-span-3">Tipo</div>
-            <div className="col-span-3">Último Estado</div>
+          <div className="grid grid-cols-12 px-4 py-3 text-gray-400 font-medium text-xs md:text-sm">
+            <div className="col-span-8 md:col-span-6">Título</div>
+            <div className="hidden md:block md:col-span-3">Tipo</div>
+            <div className="col-span-4 md:col-span-3">Último Estado</div>
           </div>
         </div>
         
@@ -173,12 +174,12 @@ export default function AdminCheckerScreen() {
               key={index} 
               className={`grid grid-cols-12 px-4 py-3 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center ${currentIndex === index && isScanning ? 'bg-[#BB86FC]/5' : ''}`}
             >
-              <div className="col-span-6 text-sm pr-4 truncate" title={link.url}>
-                {currentIndex === index && isScanning ? <Loader2 className="inline w-4 h-4 mr-2 animate-spin text-[#BB86FC]" /> : null}
+              <div className="col-span-8 md:col-span-6 text-xs md:text-sm pr-2 md:pr-4 truncate" title={link.url}>
+                {currentIndex === index && isScanning ? <Loader2 className="inline w-3 h-3 md:w-4 md:h-4 mr-2 animate-spin text-[#BB86FC]" /> : null}
                 {link.title}
               </div>
-              <div className="col-span-3 text-sm text-gray-400">{link.type}</div>
-              <div className="col-span-3 font-bold text-sm">{getStatusUI(link.status)}</div>
+              <div className="hidden md:block md:col-span-3 text-sm text-gray-400">{link.type}</div>
+              <div className="col-span-4 md:col-span-3 font-bold text-xs md:text-sm">{getStatusUI(link.status)}</div>
             </div>
           ))}
         </div>
