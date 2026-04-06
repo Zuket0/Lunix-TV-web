@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { checkVideoUrl } from "./actions";
-import { Play, Check, X, AlertTriangle, Loader2, Clock3, Trash2 } from "lucide-react";
+import { Play, Check, X, AlertTriangle, Loader2, Clock3, Trash2, RefreshCw } from "lucide-react";
 
 interface LinkItem {
   title: string;
@@ -13,23 +13,23 @@ interface LinkItem {
 }
 
 const STORAGE_KEY = "lunix_last_checker_result";
+const STORAGE_KEY_DATE = "lunix_last_checker_date";
 
 export default function AdminCheckerScreen() {
   const [supabase] = useState(() => createClient());
   const [links, setLinks] = useState<LinkItem[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [lastScanDate, setLastScanDate] = useState<string | null>(null);
 
-  // CARGAR DATOS
+  // CARGAR DATOS Y FECHA
   useEffect(() => {
     async function loadInitialData() {
-      const savedResult = localStorage.getItem(STORAGE_KEY);
-      
-      if (savedResult) {
-        setLinks(JSON.parse(savedResult));
-        return;
-      }
+      // Cargar la fecha del último análisis completo
+      const savedDate = localStorage.getItem(STORAGE_KEY_DATE);
+      if (savedDate) setLastScanDate(savedDate);
 
+      // Datos más recientes a Supabase
       const { data: catalogData, error: catalogError } = await supabase.from('catalog').select('*');
       const { data: episodesData, error: episodesError } = await supabase.from('episodes').select('*');
       
@@ -42,7 +42,6 @@ export default function AdminCheckerScreen() {
         if ((item.type === 'movie' || item.type === 'pelicula') && item.videoUrl) {
           extractedLinks.push({ title: item.title, url: item.videoUrl, type: 'Película', status: null });
         } else if (item.seasons) {
-          // JSON Antiguo
           item.seasons.forEach((season: any) => {
             season.episodes.forEach((ep: any, index: number) => {
               if (ep.videoUrl) {
@@ -58,11 +57,10 @@ export default function AdminCheckerScreen() {
         }
       });
 
-      // RASTREO
+      // RASTREO NUEVO
       if (episodesData) {
         episodesData.forEach((ep: any) => {
           if (ep.video_url) {
-            // Buscar nombre de la serie a la que pertenece este capítulo
             const series = catalogData.find((c: any) => c.id === ep.catalog_id);
             const seriesTitle = series ? series.title : `Desconocido (ID: ${ep.catalog_id})`;
             
@@ -76,25 +74,48 @@ export default function AdminCheckerScreen() {
         });
       }
 
-      setLinks(extractedLinks);
+      // FUSION CON LA MEMORIA LOCAL
+      const savedResult = localStorage.getItem(STORAGE_KEY);
+      if (savedResult) {
+        const parsedSaved: LinkItem[] = JSON.parse(savedResult);
+        const mergedLinks = extractedLinks.map(freshLink => {
+          const found = parsedSaved.find(saved => saved.url === freshLink.url);
+          if (found && found.status !== null) {
+            return { ...freshLink, status: found.status };
+          }
+          return freshLink;
+        });
+        setLinks(mergedLinks);
+      } else {
+        setLinks(extractedLinks);
+      }
     }
     loadInitialData();
   }, [supabase]);
 
-  // GUARDAR EN LOCALSTORAGE
   useEffect(() => {
     if (links.length > 0) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(links));
     }
   }, [links]);
 
-  // ESCANEO
+  // ESCANEO COMPLETO
   useEffect(() => {
     async function processNext() {
-      if (!isScanning || currentIndex >= links.length) {
+      if (!isScanning) return;
+      
+      if (currentIndex >= links.length) {
         setIsScanning(false);
+        
+        // Guardar la fecha
+        const now = new Date();
+        const formattedDate = `${now.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' })} a las ${now.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+        
+        setLastScanDate(formattedDate);
+        localStorage.setItem(STORAGE_KEY_DATE, formattedDate);
         return;
       }
+
       const currentLink = links[currentIndex];
       const resultStatus = await checkVideoUrl(currentLink.url);
 
@@ -115,14 +136,38 @@ export default function AdminCheckerScreen() {
     setIsScanning(true);
   };
 
+  // --- ESCANEO INDIVIDUAL ---
+  const scanSingleLink = async (index: number) => {
+    if (isScanning) return; 
+
+    // Poner el link específico en estado de "CARGANDO"
+    setLinks(prev => {
+      const newLinks = [...prev];
+      newLinks[index].status = 'SCANNING';
+      return newLinks;
+    });
+
+    // Analizar solo ese link
+    const resultStatus = await checkVideoUrl(links[index].url);
+
+    // Actualizar su estado final
+    setLinks(prev => {
+      const newLinks = [...prev];
+      newLinks[index].status = resultStatus;
+      return newLinks;
+    });
+  };
+
   const clearHistory = () => {
     if (confirm("¿Seguro que quieres borrar el historial de análisis? Esto reseteará la lista.")) {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY_DATE);
       window.location.reload();
     }
   };
 
   const getStatusUI = (status: number | string | null) => {
+    if (status === 'SCANNING') return <div className="flex items-center text-[#BB86FC]"><Loader2 className="w-4 h-4 mr-1 animate-spin"/> Analizando...</div>;
     if (status === null) return <span className="text-gray-500 font-medium">- Pendiente -</span>;
     if (status === 200 || status === 302) return <div className="flex items-center text-green-500"><Check className="w-5 h-5 mr-1"/> OK</div>;
     if (status === 404 || status === 410) return <div className="flex items-center text-red-500"><X className="w-5 h-5 mr-1"/> Borrado</div>;
@@ -137,7 +182,15 @@ export default function AdminCheckerScreen() {
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-6 border-b border-gray-800 pb-4 md:pb-6 shrink-0 gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-extrabold text-[#BB86FC] tracking-tight">Radar de Enlaces</h1>
-          <p className="text-gray-400 mt-1 md:mt-2 text-sm md:text-base">Resultados guardados en navegador.</p>
+          <div className="flex items-center mt-1 md:mt-2 text-sm md:text-base">
+            <p className="text-gray-400">Resultados en caché.</p>
+            {lastScanDate && (
+              <>
+                <span className="mx-2 text-gray-600">|</span>
+                <p className="text-gray-300 font-medium">Último análisis: <span className="text-[#BB86FC] font-bold">{lastScanDate}</span></p>
+              </>
+            )}
+          </div>
         </div>
         
         <div className="flex items-center space-x-3">
@@ -166,7 +219,7 @@ export default function AdminCheckerScreen() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6 shrink-0">
         <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-gray-800">
           <div className="text-gray-400 text-xs md:text-sm">Analizados</div>
-          <div className="text-xl md:text-2xl font-bold mt-1">{currentIndex} / {links.length}</div>
+          <div className="text-xl md:text-2xl font-bold mt-1">{links.filter(l => l.status !== null && l.status !== 'SCANNING').length} / {links.length}</div>
         </div>
         <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-green-900/30">
           <div className="text-green-500 text-xs md:text-sm">Operativos</div>
@@ -186,9 +239,9 @@ export default function AdminCheckerScreen() {
       <div className="flex-1 bg-[#151515] border border-gray-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
         <div className="bg-[#1E1E1E] border-b border-gray-800 shrink-0">
           <div className="grid grid-cols-12 px-4 py-3 text-gray-400 font-medium text-xs md:text-sm">
-            <div className="col-span-8 md:col-span-6">Título</div>
+            <div className="col-span-7 md:col-span-6">Título</div>
             <div className="hidden md:block md:col-span-3">Tipo</div>
-            <div className="col-span-4 md:col-span-3">Último Estado</div>
+            <div className="col-span-5 md:col-span-3">Último Estado</div>
           </div>
         </div>
         
@@ -198,12 +251,26 @@ export default function AdminCheckerScreen() {
               key={index} 
               className={`grid grid-cols-12 px-4 py-3 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center ${currentIndex === index && isScanning ? 'bg-[#BB86FC]/5' : ''}`}
             >
-              <div className="col-span-8 md:col-span-6 text-xs md:text-sm pr-2 md:pr-4 truncate" title={link.url}>
+              <div className="col-span-7 md:col-span-6 text-xs md:text-sm pr-2 md:pr-4 truncate" title={link.url}>
                 {currentIndex === index && isScanning ? <Loader2 className="inline w-3 h-3 md:w-4 md:h-4 mr-2 animate-spin text-[#BB86FC]" /> : null}
                 {link.title}
               </div>
-              <div className="hidden md:block md:col-span-3 text-sm text-gray-400">{link.type}</div>
-              <div className="col-span-4 md:col-span-3 font-bold text-xs md:text-sm">{getStatusUI(link.status)}</div>
+              <div className="hidden md:block md:col-span-3 text-sm text-gray-400 truncate pr-2">{link.type}</div>
+              
+              {/* Boton de Recarga Individual */}
+              <div className="col-span-5 md:col-span-3 flex items-center justify-between font-bold text-xs md:text-sm">
+                {getStatusUI(link.status)}
+                
+                <button 
+                  onClick={() => scanSingleLink(index)}
+                  disabled={isScanning || link.status === 'SCANNING'}
+                  className={`p-1.5 rounded-md transition-colors ${isScanning || link.status === 'SCANNING' ? 'opacity-30 cursor-not-allowed' : 'text-gray-500 hover:text-[#BB86FC] hover:bg-[#BB86FC]/10'}`}
+                  title="Reanalizar este enlace"
+                >
+                  <RefreshCw className={`w-4 h-4 ${link.status === 'SCANNING' ? 'animate-spin text-[#BB86FC]' : ''}`} />
+                </button>
+              </div>
+
             </div>
           ))}
         </div>
