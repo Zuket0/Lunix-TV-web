@@ -1113,16 +1113,56 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
       try {
         setIsLoading(true);
         
-        const { data, error: supabaseError } = await supabase
+        const { data: catalogData, error: catalogError } = await supabase
           .from('catalog')
           .select('*');
           
-        if (supabaseError) throw new Error("Error al conectar con la base de datos.");
+        if (catalogError) throw new Error("Error al conectar con la base de datos.");
         
-        setAllCatalog(data || []); 
-        const foundItem = data?.find((i: CatalogItem) => i.id.toString() === idParam);
-        if (foundItem) setItem(foundItem);
-        else setError("Contenido no encontrado.");
+        setAllCatalog(catalogData || []); 
+        const foundItem = catalogData?.find((i: CatalogItem) => i.id.toString() === idParam);
+        
+        if (foundItem) {
+          if (foundItem.type.toLowerCase() !== 'movie' && foundItem.type.toLowerCase() !== 'pelicula') {
+            const { data: episodesData } = await supabase
+              .from('episodes')
+              .select('*')
+              .eq('catalog_id', foundItem.id)
+              .order('season_number', { ascending: true })
+              .order('episode_number', { ascending: true });
+
+            if (episodesData && episodesData.length > 0) {
+              let mergedSeasons = foundItem.seasons ? [...foundItem.seasons] : [];
+
+              episodesData.forEach(ep => {
+                const targetName = ep.season_name || `Temporada ${ep.season_number}`;
+                
+                let existingSeason = mergedSeasons.find(s => s.name === targetName);
+                
+                // Si no existe, crear
+                if (!existingSeason) {
+                  existingSeason = { name: targetName, episodes: [] };
+                  mergedSeasons.push(existingSeason);
+                }
+                
+                // Inyectar capitulo de la bd dentro de la carpeta
+                existingSeason.episodes.push({
+                  title: ep.title,
+                  videoUrl: ep.video_url,
+                  imageUrl: ep.image_url || foundItem.image,
+                  audio: ep.audio || "Doblado",
+                  subtitle_url: ep.subtitle_url
+                });
+              });
+
+              foundItem.seasons = mergedSeasons;
+            }
+          }
+          
+          setItem(foundItem);
+        } else {
+          setError("Contenido no encontrado.");
+        }
       } catch (err) {
         setError("Error al cargar los detalles.");
       } finally {

@@ -30,21 +30,26 @@ export default function AdminCheckerScreen() {
         return;
       }
 
-      const { data, error } = await supabase.from('catalog').select('*');
-      if (error || !data) return;
+      const { data: catalogData, error: catalogError } = await supabase.from('catalog').select('*');
+      const { data: episodesData, error: episodesError } = await supabase.from('episodes').select('*');
+      
+      if (catalogError || !catalogData) return;
 
       const extractedLinks: LinkItem[] = [];
-      data.forEach((item: any) => {
+
+      // RASTREO VIEJO
+      catalogData.forEach((item: any) => {
         if ((item.type === 'movie' || item.type === 'pelicula') && item.videoUrl) {
           extractedLinks.push({ title: item.title, url: item.videoUrl, type: 'Película', status: null });
         } else if (item.seasons) {
+          // JSON Antiguo
           item.seasons.forEach((season: any) => {
             season.episodes.forEach((ep: any, index: number) => {
               if (ep.videoUrl) {
                 extractedLinks.push({ 
-                  title: `${item.title} - ${season.name} - Ep ${index + 1}`, 
+                  title: `${item.title} - ${season.name || 'T' + season.season_number} - Ep ${index + 1}`, 
                   url: ep.videoUrl, 
-                  type: 'Episodio', 
+                  type: 'Episodio (JSON)', 
                   status: null 
                 });
               }
@@ -52,6 +57,25 @@ export default function AdminCheckerScreen() {
           });
         }
       });
+
+      // RASTREO
+      if (episodesData) {
+        episodesData.forEach((ep: any) => {
+          if (ep.video_url) {
+            // Buscar nombre de la serie a la que pertenece este capítulo
+            const series = catalogData.find((c: any) => c.id === ep.catalog_id);
+            const seriesTitle = series ? series.title : `Desconocido (ID: ${ep.catalog_id})`;
+            
+            extractedLinks.push({
+              title: `${seriesTitle} - T${ep.season_number} - Ep ${ep.episode_number} (${ep.title})`,
+              url: ep.video_url,
+              type: 'Episodio (Tabla)',
+              status: null
+            });
+          }
+        });
+      }
+
       setLinks(extractedLinks);
     }
     loadInitialData();

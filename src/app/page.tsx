@@ -325,15 +325,54 @@ export default function Home() {
         setIsLoadingItems(true);
         setError(null);
         
-        const { data, error: supabaseError } = await supabase
-          .from('catalog')
-          .select('*')
+        // Traer el catalogo activo
+        const { data: catalogData, error: supabaseError } = await supabase
+          .from('catalog')
+          .select('*')
           .eq('is_active', true) 
-          .order('id', { ascending: true });
+          .order('id', { ascending: true });
           
         if (supabaseError) throw new Error(supabaseError.message);
+
+        // Traer TODOS los episodios de la nueva tabla
+        const { data: episodesData } = await supabase
+          .from('episodes')
+          .select('*')
+          .order('season_number', { ascending: true })
+          .order('episode_number', { ascending: true });
+
+        // Fusion en memoria
+        if (catalogData && episodesData) {
+          catalogData.forEach((item) => {
+            if (item.type.toLowerCase() !== 'movie' && item.type.toLowerCase() !== 'pelicula') {
+              const itemEpisodes = episodesData.filter(ep => ep.catalog_id === item.id);
+              
+              if (itemEpisodes.length > 0) {
+                let mergedSeasons = item.seasons ? [...item.seasons] : [];
+                
+                itemEpisodes.forEach(ep => {
+                  const targetName = ep.season_name || `Temporada ${ep.season_number}`;
+                  let existingSeason = mergedSeasons.find(s => s.name === targetName);
+                  
+                  if (!existingSeason) {
+                    existingSeason = { name: targetName, episodes: [] };
+                    mergedSeasons.push(existingSeason);
+                  }
+                  
+                  existingSeason.episodes.push({
+                    title: ep.title,
+                    videoUrl: ep.video_url,
+                    imageUrl: ep.image_url || item.image,
+                  });
+                });
+                
+                item.seasons = mergedSeasons;
+              }
+            }
+          });
+        }
         
-        setAllItems(data || []);
+        setAllItems(catalogData || []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error desconocido de red.");
       } finally {
