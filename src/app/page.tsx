@@ -26,6 +26,7 @@ interface CatalogItem {
   trailerUrl?: string;
   videoUrl?: string;
   seasons?: any[]; 
+  created_at?: string;
 }
 
 const CATEGORIES = [
@@ -90,7 +91,7 @@ function HeroVideo({ src, isMuted, isActive, startAtMinute10 = false }: { src: s
 // ============================================================================
 // Fila de Categoria
 // ============================================================================
-function CategoryRow({ title, items, isPriority = false }: { title: string, items: CatalogItem[], isPriority?: boolean }) {
+function CategoryRow({ title, items, isPriority = false, isRecent = false }: { title: string, items: CatalogItem[], isPriority?: boolean, isRecent?: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showLeft, setShowLeft] = useState(false);
   const [showRight, setShowRight] = useState(true);
@@ -155,6 +156,14 @@ function CategoryRow({ title, items, isPriority = false }: { title: string, item
               className="group shrink-0 relative block z-0 hover:z-20 rounded-xl transition-all duration-500"
             >
               <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
+                
+                {/* --- BADGE DE RECIÉN AÑADIDO --- */}
+                {isRecent && (
+                  <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                    + Recién añadido
+                  </div>
+                )}
+
                 {item.image ? (
                   <Image 
                     src={item.image} 
@@ -256,6 +265,7 @@ export default function Home() {
 
   const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
 
+  // Continuar Viendo
   const continueWatchingItems = useMemo(() => {
     const itemsMap = new Map();
     
@@ -279,6 +289,36 @@ export default function Home() {
     
     return Array.from(itemsMap.values()).reverse();
   }, [progressDict, allItems]);
+
+  // --- Agregado Recientemente ---
+  const recentlyAddedItems = useMemo(() => {
+    const today = new Date();
+    const limitDate = new Date();
+    limitDate.setDate(today.getDate() - 5);
+    limitDate.setHours(0, 0, 0, 0); // Desde las 00:00 de hace 5 días
+
+    // Filtramos la categoría actual
+    let listToFilter = allItems;
+    if (selectedCategory !== "Descubrir") {
+      const categoryConfig = CATEGORIES.find(c => c.title === selectedCategory);
+      if (categoryConfig && categoryConfig.internalType !== "all" && categoryConfig.internalType !== "mylist") {
+        const validKeywords = TYPE_MAP[categoryConfig.internalType] || [];
+        listToFilter = allItems.filter(item => {
+          const itemTypeNormalized = item.type?.toLowerCase().trim();
+          return validKeywords.includes(itemTypeNormalized);
+        });
+      }
+    }
+
+    return listToFilter.filter(item => {
+      if (!item.created_at) return false;
+      const itemDate = new Date(item.created_at);
+      return itemDate >= limitDate;
+    }).sort((a, b) => {
+      // @ts-ignore
+      return new Date(b.created_at) - new Date(a.created_at); // Más nuevos primero
+    });
+  }, [allItems, selectedCategory]);
 
   useEffect(() => {
     const focusId = sessionStorage.getItem("lunix_return_focus");
@@ -572,17 +612,14 @@ export default function Home() {
         {/* ================= HEADER DEL HOME ================= */}
         <header className="absolute top-0 w-full p-6 md:px-12 z-50 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
           
-          {/* Logo visible solo en moviles */}
           <div className="flex items-center space-x-2 md:hidden">
              <span className="text-white text-xl sm:text-2xl font-extrabold tracking-tight">Lunix</span>
              <span className="text-[#BB86FC] text-xl sm:text-2xl font-extrabold tracking-tight">TV</span>
           </div>
 
-          {/* Div invisible en moviles*/}
           <div className="hidden md:flex items-center space-x-2"></div>
           
           <div className="relative flex items-center space-x-3">
-            {/* Buscador */}
             <div className={`relative flex items-center transition-all duration-300 ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC] overflow-hidden' : 'w-10 sm:w-12 bg-transparent border border-transparent overflow-visible'}`}>
               {isSearchOpen ? (
                  <>
@@ -603,7 +640,6 @@ export default function Home() {
               )}
             </div>
 
-            {/* Menú de Usuario */}
             {user ? (
               <div 
                 className="relative group/profile"
@@ -617,7 +653,6 @@ export default function Home() {
                   {userInitial}
                 </button>
 
-                {/* Dropdown del Perfil */}
                 <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
                   <div className="flex flex-col">
                     <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
@@ -832,10 +867,21 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* FILA DE CONTINUAR VIENDO */}
+                {/* FILA 1 CONTINUAR VIENDO */}
                 {selectedCategory === "Descubrir" && continueWatchingItems.length > 0 && (
                   <div className="mt-8 mb-4">
                     <CategoryRow title="Continuar Viendo" items={continueWatchingItems} isPriority={true} />
+                  </div>
+                )}
+
+                {/* FILA 2 AGREGADO RECIENTEMENTE */}
+                {recentlyAddedItems.length > 0 && (
+                  <div className="mt-8 mb-4">
+                    <CategoryRow 
+                      title="Agregado Recientemente" 
+                      items={recentlyAddedItems} 
+                      isRecent={true} // Badge Morado
+                    />
                   </div>
                 )}
 
@@ -843,15 +889,12 @@ export default function Home() {
                   {/* GENEROS NORMALES */}
                   {TARGET_GENRES.map(genreKey => {
                     const itemsInGenre = currentCatalogList.filter(item => {
-                      // Regla de exclusion
                       const usesOriginLogic = ["Descubrir", "Películas", "Series"].includes(selectedCategory);
                       if (usesOriginLogic && item.origin) return false;
                       
                       if (!item.genres || item.genres.length === 0) return false;
                       
-                      // Primer genero
                       const firstValidGenre = item.genres.find(g => {
-                        // Ignorar "Anime"
                         if (selectedCategory === "Anime" && g === "Anime") return false;
                         return TARGET_GENRES.includes(g);
                       });
