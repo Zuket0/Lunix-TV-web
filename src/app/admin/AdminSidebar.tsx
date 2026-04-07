@@ -9,11 +9,12 @@ export default function AdminSidebar() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
 
-  const menuItems = [
-    { name: "Análisis de Enlaces", path: "/admin/checker", icon: Activity },
-    { name: "Catálogo", path: "/admin/catalog", icon: Library },
-    { name: "Sincronizar Subs", path: "/admin/subtitles", icon: Clock },
-  ];
+const menuItems = [
+  { name: "Dashboard", path: "/admin/dashboard", icon: LayoutDashboard },
+  { name: "Análisis de Enlaces", path: "/admin/checker", icon: Activity },
+  { name: "Catálogo", path: "/admin/catalog", icon: Library },
+  { name: "Sincronizar Subs", path: "/admin/subtitles", icon: Clock },
+];
 
   return (
     <>

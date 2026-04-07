@@ -26,7 +26,7 @@ interface CatalogItem {
   trailerUrl?: string;
   videoUrl?: string;
   seasons?: any[]; 
-  created_at?: string;
+  created_at?: string; 
 }
 
 const CATEGORIES = [
@@ -157,7 +157,6 @@ function CategoryRow({ title, items, isPriority = false, isRecent = false }: { t
             >
               <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
                 
-                {/* --- BADGE DE RECIÉN AÑADIDO --- */}
                 {isRecent && (
                   <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
                     + Recién añadido
@@ -217,12 +216,40 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // --- DATOS DEL USUARIO ---
   const [user, setUser] = useState<any>(null);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, { currentTime: number; duration: number; isFinished: boolean }>>({});
   
+  // ==========================================================================
+  // ATAJOS Admin
+  // ==========================================================================
+  const adminTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const startAdminPress = () => {
+    adminTimerRef.current = setTimeout(() => {
+      router.push('/admin/dashboard');
+    }, 2000); 
+  };
+
+  const cancelAdminPress = () => {
+    if (adminTimerRef.current) {
+      clearTimeout(adminTimerRef.current);
+    }
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault(); 
+        router.push('/admin/dashboard');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [router]);
+
   // CARGAR USUARIO Y SUS DATOS DESDE SUPABASE
   useEffect(() => {
     const fetchUserAndData = async () => {
@@ -231,13 +258,11 @@ export default function Home() {
       setUser(currentUser);
 
       if (currentUser) {
-        // Traer progreso y lista desde la nube
         const { data, error } = await supabase.from('user_data').select('*').eq('user_id', currentUser.id).single();
         if (data) {
           setMyListIds(data.my_list || []);
           setProgressDict(data.progress || {});
         } else if (error && error.code === 'PGRST116') {
-          // Si el usuario no tiene fila en user_data, se crea
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
       } else {
@@ -265,7 +290,6 @@ export default function Home() {
 
   const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
 
-  // Continuar Viendo
   const continueWatchingItems = useMemo(() => {
     const itemsMap = new Map();
     
@@ -290,14 +314,12 @@ export default function Home() {
     return Array.from(itemsMap.values()).reverse();
   }, [progressDict, allItems]);
 
-  // --- Agregado Recientemente ---
   const recentlyAddedItems = useMemo(() => {
     const today = new Date();
     const limitDate = new Date();
     limitDate.setDate(today.getDate() - 5);
-    limitDate.setHours(0, 0, 0, 0); // Desde las 00:00 de hace 5 días
+    limitDate.setHours(0, 0, 0, 0); 
 
-    // Filtramos la categoría actual
     let listToFilter = allItems;
     if (selectedCategory !== "Descubrir") {
       const categoryConfig = CATEGORIES.find(c => c.title === selectedCategory);
@@ -316,7 +338,7 @@ export default function Home() {
       return itemDate >= limitDate;
     }).sort((a, b) => {
       // @ts-ignore
-      return new Date(b.created_at) - new Date(a.created_at); // Más nuevos primero
+      return new Date(b.created_at) - new Date(a.created_at); 
     });
   }, [allItems, selectedCategory]);
 
@@ -365,7 +387,6 @@ export default function Home() {
         setIsLoadingItems(true);
         setError(null);
         
-        // Traer el catalogo activo
         const { data: catalogData, error: supabaseError } = await supabase
           .from('catalog')
           .select('*')
@@ -374,14 +395,12 @@ export default function Home() {
           
         if (supabaseError) throw new Error(supabaseError.message);
 
-        // Traer TODOS los episodios de la nueva tabla
         const { data: episodesData } = await supabase
           .from('episodes')
           .select('*')
           .order('season_number', { ascending: true })
           .order('episode_number', { ascending: true });
 
-        // Fusion en memoria
         if (catalogData && episodesData) {
           catalogData.forEach((item) => {
             if (item.type.toLowerCase() !== 'movie' && item.type.toLowerCase() !== 'pelicula') {
@@ -446,7 +465,6 @@ export default function Home() {
       : [...myListIds, id];
     
     setMyListIds(newIds);
-    // Subir cambio a Supabase
     await supabase.from('user_data').update({ my_list: newIds }).eq('user_id', user.id);
   };
 
@@ -547,7 +565,14 @@ export default function Home() {
       `}} />
 
       <aside className="w-64 bg-[#151515] flex flex-col border-r border-gray-800/50 hidden md:flex shrink-0 z-50 shadow-2xl">
-        <div className="h-24 flex items-center px-8 shrink-0">
+        <div 
+          className="h-24 flex items-center px-8 shrink-0 cursor-pointer select-none"
+          onTouchStart={startAdminPress}
+          onTouchEnd={cancelAdminPress}
+          onMouseDown={startAdminPress}
+          onMouseUp={cancelAdminPress}
+          onMouseLeave={cancelAdminPress}
+        >
           <span className="text-white text-3xl font-extrabold tracking-tight">Lunix</span>
           <span className="text-[#BB86FC] text-3xl font-extrabold tracking-tight ml-1">TV</span>
         </div>
@@ -581,7 +606,14 @@ export default function Home() {
         <div className="absolute inset-0 bg-black/70 z-[100] md:hidden" onClick={() => setIsMobileMenuOpen(false)}>
           <div className="w-64 h-full bg-[#151515] flex flex-col p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center">
+              <div 
+                className="flex items-center cursor-pointer select-none"
+                onTouchStart={startAdminPress}
+                onTouchEnd={cancelAdminPress}
+                onMouseDown={startAdminPress}
+                onMouseUp={cancelAdminPress}
+                onMouseLeave={cancelAdminPress}
+              >
                 <span className="text-white text-2xl font-extrabold tracking-tight">Lunix</span>
                 <span className="text-[#BB86FC] text-2xl font-extrabold tracking-tight ml-1">TV</span>
               </div>
@@ -612,7 +644,14 @@ export default function Home() {
         {/* ================= HEADER DEL HOME ================= */}
         <header className="absolute top-0 w-full p-6 md:px-12 z-50 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
           
-          <div className="flex items-center space-x-2 md:hidden">
+          <div 
+            className="flex items-center space-x-2 md:hidden cursor-pointer select-none"
+            onTouchStart={startAdminPress}
+            onTouchEnd={cancelAdminPress}
+            onMouseDown={startAdminPress}
+            onMouseUp={cancelAdminPress}
+            onMouseLeave={cancelAdminPress}
+          >
              <span className="text-white text-xl sm:text-2xl font-extrabold tracking-tight">Lunix</span>
              <span className="text-[#BB86FC] text-xl sm:text-2xl font-extrabold tracking-tight">TV</span>
           </div>
@@ -867,20 +906,20 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* FILA 1 CONTINUAR VIENDO */}
+                {/* FILA 1: CONTINUAR VIENDO */}
                 {selectedCategory === "Descubrir" && continueWatchingItems.length > 0 && (
                   <div className="mt-8 mb-4">
                     <CategoryRow title="Continuar Viendo" items={continueWatchingItems} isPriority={true} />
                   </div>
                 )}
 
-                {/* FILA 2 AGREGADO RECIENTEMENTE */}
+                {/* FILA 2: AGREGADO RECIENTEMENTE */}
                 {recentlyAddedItems.length > 0 && (
                   <div className="mt-8 mb-4">
                     <CategoryRow 
                       title="Agregado Recientemente" 
                       items={recentlyAddedItems} 
-                      isRecent={true} // Badge Morado
+                      isRecent={true}
                     />
                   </div>
                 )}
