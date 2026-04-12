@@ -317,7 +317,7 @@ export default function Home() {
   const recentlyAddedItems = useMemo(() => {
     const today = new Date();
     const limitDate = new Date();
-    limitDate.setDate(today.getDate() - 5);
+    limitDate.setDate(today.getDate() - 7);
     limitDate.setHours(0, 0, 0, 0); 
 
     let listToFilter = allItems;
