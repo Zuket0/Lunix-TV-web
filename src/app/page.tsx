@@ -11,6 +11,17 @@ import {
   Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
 } from "lucide-react";
 
+const AVATARS = [
+  { id: 1, gradient: "from-[#BB86FC] to-indigo-600" },
+  { id: 2, gradient: "from-blue-500 to-cyan-500" },
+  { id: 3, gradient: "from-green-500 to-emerald-600" },
+  { id: 4, gradient: "from-yellow-400 to-orange-500" },
+  { id: 5, gradient: "from-red-500 to-rose-600" },
+  { id: 6, gradient: "from-pink-500 to-purple-600" },
+  { id: 7, gradient: "from-gray-400 to-gray-700" },
+  { id: 8, gradient: "from-teal-400 to-blue-700" },
+];
+
 interface CatalogItem {
   id: number;
   title: string;
@@ -221,6 +232,11 @@ export default function Home() {
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, { currentTime: number; duration: number; isFinished: boolean }>>({});
   
+  // ESTADOS PARA EL PERFIL
+  const [nickname, setNickname] = useState("");
+  const [avatarId, setAvatarId] = useState(1);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  
   // ==========================================================================
   // ATAJOS Admin
   // ==========================================================================
@@ -262,13 +278,21 @@ export default function Home() {
         if (data) {
           setMyListIds(data.my_list || []);
           setProgressDict(data.progress || {});
+          
+          // Guardar nickname y avatar en los estados
+          setNickname(data.nickname || "");
+          setAvatarId(data.avatar_id || 1);
         } else if (error && error.code === 'PGRST116') {
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
       } else {
         setMyListIds([]);
         setProgressDict({});
+        setNickname("");
+        setAvatarId(1);
       }
+      
+      setIsAuthLoading(false);
     };
     
     fetchUserAndData();
@@ -284,20 +308,30 @@ export default function Home() {
     setUser(null);
     setMyListIds([]);
     setProgressDict({});
+    setNickname("");
+    setAvatarId(1);
     setIsProfileMenuOpen(false);
     router.refresh();
   };
 
-  const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
+  // LOGICA PERFIL
+  const userInitial = nickname 
+    ? nickname.charAt(0).toUpperCase() 
+    : user?.email ? user.email.charAt(0).toUpperCase() : "U";
+
+  const userAvatarConfig = AVATARS.find(a => a.id === avatarId) || AVATARS[0];
+  const userGradient = userAvatarConfig.gradient;
 
   const continueWatchingItems = useMemo(() => {
     const itemsMap = new Map();
     
-    Object.entries(progressDict).forEach(([url, data]) => {
-      if (data.isFinished || data.currentTime < 6) return;
+    // Lo tocado más recientemente primero
+    const progressEntries = Object.entries(progressDict).reverse();
 
+    progressEntries.forEach(([url, data]) => {
       const foundItem = allItems.find(item => {
-        if (item.type === 'movie') {
+        const type = item.type?.toLowerCase().trim();
+        if (type === 'movie' || type === 'pelicula') {
           return processVideoUrl(item.videoUrl) === url || item.videoUrl === url;
         } else {
           return item.seasons?.some(s => 
@@ -306,12 +340,43 @@ export default function Home() {
         }
       });
 
-      if (foundItem && !itemsMap.has(foundItem.id)) {
-        itemsMap.set(foundItem.id, foundItem);
+      if (!foundItem || itemsMap.has(foundItem.id)) return;
+
+      const type = foundItem.type?.toLowerCase().trim();
+
+      if (type === 'movie' || type === 'pelicula') {
+        // Se oculta si ya se terminó Pelis
+        if (!data.isFinished && data.currentTime >= 6) {
+          itemsMap.set(foundItem.id, foundItem);
+        }
+      } else {
+        // Se oculta SOLO si TODOS los episodios están terminados
+        let totalEpisodes = 0;
+        let finishedEpisodes = 0;
+        let hasStartedAny = false;
+
+        foundItem.seasons?.forEach((season: any) => {
+          season.episodes?.forEach((ep: any) => {
+            totalEpisodes++;
+            const epUrl1 = ep.videoUrl || "";
+            const epUrl2 = processVideoUrl(ep.videoUrl);
+            const epProg = progressDict[epUrl1] || progressDict[epUrl2];
+
+            if (epProg) {
+              if (epProg.currentTime >= 6 || epProg.isFinished) hasStartedAny = true;
+              if (epProg.isFinished) finishedEpisodes++;
+            }
+          });
+        });
+
+        // Si se empezo y NO se termino los episodios
+        if (hasStartedAny && finishedEpisodes < totalEpisodes) {
+          itemsMap.set(foundItem.id, foundItem);
+        }
       }
     });
     
-    return Array.from(itemsMap.values()).reverse();
+    return Array.from(itemsMap.values());
   }, [progressDict, allItems]);
 
   const recentlyAddedItems = useMemo(() => {
@@ -679,25 +744,35 @@ export default function Home() {
               )}
             </div>
 
-            {user ? (
+            {/* Menu de Usuario */}
+            {isAuthLoading ? (
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#1E1E1E] animate-pulse"></div>
+            ) : user ? (
               <div 
                 className="relative group/profile"
                 onMouseEnter={() => setIsProfileMenuOpen(true)}
                 onMouseLeave={() => setIsProfileMenuOpen(false)}
               >
+                {/* BOLA DEL PERFIL DINÁMICA */}
                 <button 
                   onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#BB86FC] flex items-center justify-center text-black font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all"
+                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br ${userGradient} flex items-center justify-center text-white font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all drop-shadow-md`}
                 >
                   {userInitial}
                 </button>
 
                 <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
                   <div className="flex flex-col">
-                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                    <button 
+                      onClick={() => router.push('/profile')}
+                      className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors w-full"
+                    >
                       Perfil
                     </button>
-                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                    <button 
+                      onClick={() => router.push('/settings')}
+                      className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors w-full"
+                    >
                       Configuración
                     </button>
                     <div className="h-px bg-gray-800 my-1 w-full" />

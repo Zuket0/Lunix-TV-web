@@ -10,6 +10,17 @@ import {
   Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles
 } from "lucide-react";
 
+const AVATARS = [
+  { id: 1, gradient: "from-[#BB86FC] to-indigo-600" },
+  { id: 2, gradient: "from-blue-500 to-cyan-500" },
+  { id: 3, gradient: "from-green-500 to-emerald-600" },
+  { id: 4, gradient: "from-yellow-400 to-orange-500" },
+  { id: 5, gradient: "from-red-500 to-rose-600" },
+  { id: 6, gradient: "from-pink-500 to-purple-600" },
+  { id: 7, gradient: "from-gray-400 to-gray-700" },
+  { id: 8, gradient: "from-teal-400 to-blue-700" },
+];
+
 interface Episode {
   id?: number; 
   title: string;
@@ -124,11 +135,39 @@ function LunixPlayer({
   const previousVolume = useRef(1);
 
   const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
-  const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string}>({show: false, type: 'forward', text: ''});
+  const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string, accumulatedSeconds: number}>({show: false, type: 'forward', text: '', accumulatedSeconds: 0});
   
+  // Estado para el Autoplay
+  const [autoplayNext, setAutoplayNext] = useState(true);
+
   const volTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const skipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastSavedTime = useRef(0);
+
+  // Leer preferencias
+  useEffect(() => {
+    async function fetchPreferences() {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        const { data } = await supabase
+          .from('user_data')
+          .select('autoplay_next, default_subtitles')
+          .eq('user_id', session.user.id)
+          .single();
+        
+        if (data) {
+          setAutoplayNext(data.autoplay_next ?? true);
+          if (data.default_subtitles && episode.subtitle_url) {
+            setIsSubtitlesEnabled(true);
+          } else {
+            setIsSubtitlesEnabled(false);
+          }
+        }
+      }
+    }
+    fetchPreferences();
+  }, [episode.subtitle_url]);
 
   const triggerVolToast = (exactVolume: number) => {
     setVolToastData({ show: true, value: Math.round(exactVolume * 100) });
@@ -136,10 +175,21 @@ function LunixPlayer({
     volTimeoutRef.current = setTimeout(() => setVolToastData(prev => ({...prev, show: false})), 1500);
   };
 
-  const triggerSkipToast = (type: 'forward' | 'backward', text: string) => {
-    setSkipToast({ show: true, type, text });
+  const triggerSkipToast = (type: 'forward' | 'backward', baseSeconds: number) => {
+    setSkipToast(prev => {
+      const isSameDirection = prev.show && prev.type === type;
+      const newAccumulated = isSameDirection ? prev.accumulatedSeconds + baseSeconds : baseSeconds;
+      
+      const sign = type === 'forward' ? '+' : '-';
+      const text = `${sign}${newAccumulated}s`;
+
+      return { show: true, type, text, accumulatedSeconds: newAccumulated };
+    });
+
     if (skipTimeoutRef.current) clearTimeout(skipTimeoutRef.current);
-    skipTimeoutRef.current = setTimeout(() => setSkipToast(prev => ({ ...prev, show: false })), 800);
+    skipTimeoutRef.current = setTimeout(() => {
+      setSkipToast(prev => ({ ...prev, show: false, accumulatedSeconds: 0 }));
+    }, 800);
   };
 
   const allEpisodes = item.seasons?.flatMap(s => s.episodes) || [];
@@ -148,7 +198,6 @@ function LunixPlayer({
 
   const hasAutoSkipped = useRef(false);
 
-  // === EVADIR CORS Y CONVERTIR A VTT ===
   useEffect(() => {
     let objectUrl: string | null = null;
     
@@ -161,11 +210,9 @@ function LunixPlayer({
         const response = await fetch(processVideoUrl(episode.subtitle_url));
         if (!response.ok) throw new Error("No se pudo cargar el subtítulo");
         
-        // --- DETECCION CHAU SIMBOLOS RAROS ---
         const buffer = await response.arrayBuffer();
         let rawText = '';
         try {
-          // UTF-8 estricto
           const decoder = new TextDecoder('utf-8', { fatal: true });
           rawText = decoder.decode(buffer);
         } catch (e) {
@@ -180,14 +227,10 @@ function LunixPlayer({
         
         blocks.forEach(block => {
           const lines = block.split('\n');
-          
           const timeLineIndex = lines.findIndex(line => line.includes('-->'));
-          
           if (timeLineIndex !== -1) {
             const timeLine = lines[timeLineIndex].replace(/,/g, '.');
-            
             const textLines = lines.slice(timeLineIndex + 1).filter(l => l.trim() !== '').join('\n');
-            
             vttText += timeLine + '\n' + textLines + '\n\n';
           }
         });
@@ -219,12 +262,13 @@ function LunixPlayer({
   const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
   const showNextEpisodeUI = nextEpisode && timeLeft <= 15 && timeLeft > 0;
 
+  // Validar autoplay
   useEffect(() => {
-    if (duration > 0 && timeLeft <= 1 && nextEpisode && !hasAutoSkipped.current) {
+    if (autoplayNext && duration > 0 && timeLeft <= 1 && nextEpisode && !hasAutoSkipped.current) {
       hasAutoSkipped.current = true;
       onNextEpisode(nextEpisode);
     }
-  }, [timeLeft, duration, nextEpisode, onNextEpisode]);
+  }, [timeLeft, duration, nextEpisode, onNextEpisode, autoplayNext]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -274,12 +318,12 @@ function LunixPlayer({
         case 'ArrowRight':
           e.preventDefault();
           skip(10);
-          triggerSkipToast('forward', '+10s');
+          triggerSkipToast('forward', 10);
           break;
         case 'ArrowLeft':
           e.preventDefault();
-          skip(-5);
-          triggerSkipToast('backward', '-5s');
+          skip(-10);
+          triggerSkipToast('backward', 10);
           break;
         case 'ArrowUp':
           e.preventDefault();
@@ -441,7 +485,6 @@ function LunixPlayer({
             onSaveProgress(episode.videoUrl, e.currentTarget.currentTime, e.currentTarget.duration);
           }}
         >
-          {/* INYECCION DE SUBTITULOS LOCALES */}
           {localSubtitleUrl && isSubtitlesEnabled && (
             <track 
               kind="subtitles" 
@@ -470,9 +513,12 @@ function LunixPlayer({
 
       {showNextEpisodeUI && (
         <div className="absolute bottom-28 sm:bottom-32 right-6 sm:right-12 z-50 flex flex-col items-end animate-in fade-in duration-300">
-          <span className="text-white font-bold text-sm sm:text-base mb-3 shadow-black drop-shadow-lg bg-black/60 px-4 py-1.5 rounded-full backdrop-blur-md border border-gray-700">
-            El próximo episodio comienza en {timeLeft}...
-          </span>
+          {/* Muestra el texto del contador si el autoplay está activado */}
+          {autoplayNext && (
+            <span className="text-white font-bold text-sm sm:text-base mb-3 shadow-black drop-shadow-lg bg-black/60 px-4 py-1.5 rounded-full backdrop-blur-md border border-gray-700">
+              El próximo episodio comienza en {timeLeft}...
+            </span>
+          )}
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -509,13 +555,13 @@ function LunixPlayer({
 
         <div className="flex-1 w-full flex items-center justify-center pointer-events-none">
           <div className="flex items-center justify-center space-x-6 sm:space-x-12 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => { skip(-5); triggerSkipToast('backward', '-5s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+            <button onClick={() => { skip(-10); triggerSkipToast('backward', 10); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
               <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
             <button onClick={togglePlay} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-3 sm:p-4 rounded-full shadow-lg">
               {isPlaying ? <Pause className="w-9 h-9 sm:w-12 sm:h-12 fill-current" /> : <Play className="w-9 h-9 sm:w-12 sm:h-12 fill-current" />}
             </button>
-            <button onClick={() => { skip(10); triggerSkipToast('forward', '+10s'); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
+            <button onClick={() => { skip(10); triggerSkipToast('forward', 10); }} className="text-white hover:text-[#BB86FC] hover:scale-110 transition-all bg-black/40 p-2 sm:p-3 rounded-full">
               <RotateCw className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
           </div>
@@ -601,7 +647,6 @@ function LunixPlayer({
                       >
                         <span>Subtítulos</span>
                         <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
-                          {/* Dinámico según el estado */}
                           {isSubtitlesEnabled ? 'Español' : 'Desactivado'} <ChevronRight className="w-4 h-4 ml-1" />
                         </div>
                       </button>
@@ -620,14 +665,14 @@ function LunixPlayer({
                       {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
                         <button
                           key={rate}
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setPlaybackSpeed(rate);
                             setIsSettingsMenuOpen(false);
                           }}
-                          className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
+                          className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                         >
-                          {rate === 1 ? 'Normal' : `${rate}x`}
-                          {playbackSpeed === rate && <Check className="w-4 h-4" />}
+                          {rate}x
                         </button>
                       ))}
                     </div>
@@ -644,7 +689,8 @@ function LunixPlayer({
                       </button>
                       
                       <button
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setIsSubtitlesEnabled(false);
                           setIsSettingsMenuOpen(false);
                         }}
@@ -655,7 +701,8 @@ function LunixPlayer({
                       
                       {episode.subtitle_url && (
                         <button
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setIsSubtitlesEnabled(true);
                             setIsSettingsMenuOpen(false);
                           }}
@@ -669,9 +716,9 @@ function LunixPlayer({
 
                 </div>
               </div>
-
-              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2">
-                <Maximize className="w-5 h-5 sm:w-6 sm:h-6" />
+              
+              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors">
+                <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
           </div>
@@ -985,8 +1032,11 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, any>>({});
+
+  const [nickname, setNickname] = useState("");
+  const [avatarId, setAvatarId] = useState(1);
   
-  // Efecto para leer la sesión y datos del usuario
+  // Leer la sesión y datos del usuario
   useEffect(() => {
     const fetchUserAndData = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -998,12 +1048,16 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
         if (data) {
           setMyListIds(data.my_list || []);
           setProgressDict(data.progress || {});
+          setNickname(data.nickname || "");
+          setAvatarId(data.avatar_id || 1);
         } else if (error && error.code === 'PGRST116') {
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
       } else {
         setMyListIds([]);
         setProgressDict({});
+        setNickname("");
+        setAvatarId(1);
       }
     };
     
@@ -1047,7 +1101,12 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
     router.refresh();
   };
 
-  const userInitial = user?.email ? user.email.charAt(0).toUpperCase() : "U";
+  const userInitial = nickname 
+    ? nickname.charAt(0).toUpperCase() 
+    : user?.email ? user.email.charAt(0).toUpperCase() : "U";
+
+  const userAvatarConfig = AVATARS.find(a => a.id === avatarId) || AVATARS[0];
+  const userGradient = userAvatarConfig.gradient;
 
   // --- LOGIN ---
   const handlePlayRequest = async (ep: Episode) => {
@@ -1330,17 +1389,17 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
               >
                 <button 
                   onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#BB86FC] flex items-center justify-center text-black font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all"
+                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br ${userGradient} flex items-center justify-center text-white font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all drop-shadow-md`}
                 >
                   {userInitial}
                 </button>
 
                 <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
                   <div className="flex flex-col">
-                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                    <button onClick={() => router.push('/profile')} className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors w-full">
                       Perfil
                     </button>
-                    <button className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors">
+                    <button onClick={() => router.push('/settings')} className="px-5 py-3 text-sm font-semibold text-white hover:bg-[#1E1E1E] hover:text-[#BB86FC] text-left transition-colors w-full">
                       Configuración
                     </button>
                     <div className="h-px bg-gray-800 my-1 w-full" />
