@@ -4,7 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { createClient } from "@/utils/supabase/client";
-import { DICTIONARY, AVATARS, CHARACTERS} from "@/lib/constants";
+import { DICTIONARY, AVATARS} from "@/lib/constants";
+import { useCharacters } from "@/hooks/useCharacters";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
   Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles
@@ -899,6 +900,8 @@ export default function DetailScreen() {
   const idParam = params.id as string;
   const [supabase] = useState(() => createClient());
 
+  const { characters } = useCharacters();
+
   const [item, setItem] = useState<CatalogItem | null>(null);
   const [allCatalog, setAllCatalog] = useState<CatalogItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -1277,12 +1280,12 @@ export default function DetailScreen() {
                 >
                   <div className={`absolute inset-0 bg-gradient-to-br ${userGradient} ${characterId !== 0 ? 'opacity-80' : 'opacity-100'}`} />
                   
-                  {characterId !== 0 && CHARACTERS.find(c => c.id === characterId)?.img ? (
+                  {characterId !== 0 && characters.find(c => Number(c.id) === Number(characterId))?.img ? (
                     <Image 
-                      src={CHARACTERS.find(c => c.id === characterId)!.img!} 
+                      src={characters.find(c => Number(c.id) === Number(characterId))!.img!} 
                       alt="Avatar" 
                       fill 
-                      className="object-contain drop-shadow-md z-10 pt-1" 
+                      className="object-contain drop-shadow-md z-10 pt-0.5 scale-[1.2]" 
                       sizes="48px" 
                     />
                   ) : (

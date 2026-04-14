@@ -5,7 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
-import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS, AVATARS, CHARACTERS } from "@/lib/constants";
+import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS, AVATARS} from "@/lib/constants";
+import { useCharacters } from "@/hooks/useCharacters";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
   Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
@@ -200,6 +201,8 @@ export default function Home() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const mainScrollRef = useRef<HTMLDivElement>(null);
+
+  const { characters } = useCharacters();
   
   // Splash Screen
   const [showSplash, setShowSplash] = useState(true);
@@ -751,13 +754,12 @@ export default function Home() {
                   {/* Fondo Gradiente */}
                   <div className={`absolute inset-0 bg-gradient-to-br ${AVATARS.find(a => a.id === avatarId)?.gradient || AVATARS[0].gradient} ${characterId !== 0 ? 'opacity-80' : 'opacity-100'}`} />
                   
-                  {/* Si hay personaje, muestra. Si no, solo letra inicial. */}
-                  {characterId !== 0 && CHARACTERS.find(c => c.id === characterId)?.img ? (
+                  {characterId !== 0 && characters.find(c => Number(c.id) === Number(characterId))?.img ? (
                     <Image 
-                      src={CHARACTERS.find(c => c.id === characterId)!.img!} 
+                      src={characters.find(c => Number(c.id) === Number(characterId))!.img!} 
                       alt="Avatar" 
                       fill 
-                      className="object-contain drop-shadow-md z-10 pt-1" 
+                      className="object-contain drop-shadow-md z-10 pt-0.5 scale-[1.2]" 
                       sizes="48px" 
                     />
                   ) : (

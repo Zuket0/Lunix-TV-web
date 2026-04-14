@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
-import { AVATARS, CHARACTERS } from "@/lib/constants";
+import { AVATARS } from "@/lib/constants";
+import { useCharacters } from "@/hooks/useCharacters";
 import { 
   ArrowLeft, User, CheckCircle2, Loader2, Calendar,
   Film, Tv, Play, Activity, ChevronRight, Camera, Star, ChevronLeft, Settings
@@ -103,6 +104,8 @@ function MiniCategoryRow({ title, items }: { title: string, items: any[] }) {
 export default function ProfilePage() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
+  const { characters, loading: loadingChars } = useCharacters(); // LLAMADA AL HOOK
+
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -257,7 +260,7 @@ export default function ProfilePage() {
 
   const myListItems = useMemo(() => {
     if (!userData || !userData.my_list || !catalog.length) return [];
-    return catalog.filter(item => userData.my_list.includes(item.id)).reverse(); // Reverse para ver los últimos agregados primero
+    return catalog.filter(item => userData.my_list.includes(item.id)).reverse(); 
   }, [userData, catalog]);
 
   const handleSaveProfile = async () => {
@@ -278,10 +281,10 @@ export default function ProfilePage() {
 
   // Datos para la Tarjeta de Perfil
   const activeColor = AVATARS.find(a => a.id === avatarId)?.gradient || AVATARS[0].gradient;
-  const activeChar = CHARACTERS.find(c => c.id === characterId);
+  const activeChar = characters.find(c => Number(c.id) === Number(characterId)); // FIX: Busca en el hook
   const previewInitial = nickname ? nickname.charAt(0).toUpperCase() : userAuth?.email ? userAuth.email.charAt(0).toUpperCase() : "U";
 
-  if (isLoading) return (
+  if (isLoading || loadingChars) return (
     <div className="min-h-screen bg-[#0F0F0F] flex items-center justify-center">
       <Loader2 className="w-12 h-12 text-[#BB86FC] animate-spin" />
     </div>
@@ -324,7 +327,7 @@ export default function ProfilePage() {
                     src={activeChar.img} 
                     alt="Preview Avatar" 
                     fill 
-                    className="object-contain pt-3 z-10 drop-shadow-2xl" 
+                    className="object-contain pt-3 z-10 drop-shadow-2xl scale-110" // Agregado scale-110
                     sizes="240px"
                   />
                 ) : (
