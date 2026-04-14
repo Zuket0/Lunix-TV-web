@@ -4,22 +4,11 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { createClient } from "@/utils/supabase/client";
-import { DICTIONARY} from "@/lib/constants";
+import { DICTIONARY, AVATARS, CHARACTERS} from "@/lib/constants";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
   Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles
 } from "lucide-react";
-
-const AVATARS = [
-  { id: 1, gradient: "from-[#BB86FC] to-indigo-600" },
-  { id: 2, gradient: "from-blue-500 to-cyan-500" },
-  { id: 3, gradient: "from-green-500 to-emerald-600" },
-  { id: 4, gradient: "from-yellow-400 to-orange-500" },
-  { id: 5, gradient: "from-red-500 to-rose-600" },
-  { id: 6, gradient: "from-pink-500 to-purple-600" },
-  { id: 7, gradient: "from-gray-400 to-gray-700" },
-  { id: 8, gradient: "from-teal-400 to-blue-700" },
-];
 
 interface Episode {
   id?: number; 
@@ -99,6 +88,7 @@ const formatMovieDuration = (timeInSeconds: number) => {
   const m = Math.floor((timeInSeconds % 3600) / 60);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 };
+
 // ============================================================================
 // LUNIX PLAYER
 // ============================================================================
@@ -137,14 +127,12 @@ function LunixPlayer({
   const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
   const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string, accumulatedSeconds: number}>({show: false, type: 'forward', text: '', accumulatedSeconds: 0});
   
-  // Estado para el Autoplay
   const [autoplayNext, setAutoplayNext] = useState(true);
 
   const volTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const skipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastSavedTime = useRef(0);
 
-  // Leer preferencias
   useEffect(() => {
     async function fetchPreferences() {
       const supabase = createClient();
@@ -262,7 +250,6 @@ function LunixPlayer({
   const timeLeft = duration > 0 ? Math.max(0, Math.ceil(duration - currentTime)) : 0;
   const showNextEpisodeUI = nextEpisode && timeLeft <= 15 && timeLeft > 0;
 
-  // Validar autoplay
   useEffect(() => {
     if (autoplayNext && duration > 0 && timeLeft <= 1 && nextEpisode && !hasAutoSkipped.current) {
       hasAutoSkipped.current = true;
@@ -431,7 +418,6 @@ function LunixPlayer({
           font-weight: 800;
           line-height: 1.2;
           
-          /* Contorno negro y sombra */
           text-shadow: 
             -1.5px -1.5px 0 #000,  1.5px -1.5px 0 #000,
             -1.5px  1.5px 0 #000,  1.5px  1.5px 0 #000,
@@ -443,7 +429,6 @@ function LunixPlayer({
           transform: translateY(-20px);
         }
 
-        /* Si el video tiene el HUD, subir todo el bloque */
         video.hud-visible::-webkit-media-text-track-display {
           transform: translateY(-110px);
         }
@@ -455,10 +440,7 @@ function LunixPlayer({
         }
       `}} />
 
-      <div 
-        className="absolute inset-0 z-0" 
-        onClick={() => setShowUI(!showUI)} 
-      >
+      <div className="absolute inset-0 z-0" onClick={() => setShowUI(!showUI)}>
         <video 
           ref={videoRef}
           src={processVideoUrl(episode.videoUrl)}
@@ -486,13 +468,7 @@ function LunixPlayer({
           }}
         >
           {localSubtitleUrl && isSubtitlesEnabled && (
-            <track 
-              kind="subtitles" 
-              src={localSubtitleUrl} 
-              srcLang="es" 
-              label="Español" 
-              default 
-            />
+            <track kind="subtitles" src={localSubtitleUrl} srcLang="es" label="Español" default />
           )}
         </video>
       </div>
@@ -513,7 +489,6 @@ function LunixPlayer({
 
       {showNextEpisodeUI && (
         <div className="absolute bottom-28 sm:bottom-32 right-6 sm:right-12 z-50 flex flex-col items-end animate-in fade-in duration-300">
-          {/* Muestra el texto del contador si el autoplay está activado */}
           {autoplayNext && (
             <span className="text-white font-bold text-sm sm:text-base mb-3 shadow-black drop-shadow-lg bg-black/60 px-4 py-1.5 rounded-full backdrop-blur-md border border-gray-700">
               El próximo episodio comienza en {timeLeft}...
@@ -537,9 +512,7 @@ function LunixPlayer({
         <div className="flex items-start justify-between p-4 sm:p-8 bg-gradient-to-b from-black/90 to-transparent z-10 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center space-x-4 sm:space-x-6">
             <button onClick={() => {
-              if (videoRef.current) {
-                onSaveProgress(episode.videoUrl, videoRef.current.currentTime, duration);
-              }
+              if (videoRef.current) onSaveProgress(episode.videoUrl, videoRef.current.currentTime, duration);
               onClose();
             }} className="text-white hover:text-[#BB86FC] transition-colors p-2 bg-black/40 rounded-full hover:bg-black/60">
               <ArrowLeft className="w-6 h-6 sm:w-8 sm:h-8" />
@@ -611,17 +584,10 @@ function LunixPlayer({
               <div 
                 className="relative flex items-center"
                 onMouseEnter={() => setIsSettingsMenuOpen(true)}
-                onMouseLeave={() => {
-                  setIsSettingsMenuOpen(false);
-                  setTimeout(() => setActiveMenu('main'), 300);
-                }}
+                onMouseLeave={() => { setIsSettingsMenuOpen(false); setTimeout(() => setActiveMenu('main'), 300); }}
               >
                 <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSettingsMenuOpen(!isSettingsMenuOpen);
-                    if (!isSettingsMenuOpen) setActiveMenu('main');
-                  }}
+                  onClick={(e) => { e.stopPropagation(); setIsSettingsMenuOpen(!isSettingsMenuOpen); if (!isSettingsMenuOpen) setActiveMenu('main'); }}
                   className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2"
                 >
                   <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -629,22 +595,15 @@ function LunixPlayer({
                 
                 <div className={`absolute bottom-full right-0 sm:right-1/2 sm:translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl w-60 ${isSettingsMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible translate-y-2'}`} onClick={(e) => e.stopPropagation()}>
                   
-                  {/* MENÚ PRINCIPAL */}
                   {activeMenu === 'main' && (
                     <div className="flex flex-col py-2">
-                      <button 
-                        onClick={() => setActiveMenu('speed')}
-                        className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors"
-                      >
+                      <button onClick={() => setActiveMenu('speed')} className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
                         <span>Velocidad</span>
                         <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
                           {playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`} <ChevronRight className="w-4 h-4 ml-1" />
                         </div>
                       </button>
-                      <button 
-                        onClick={() => setActiveMenu('subtitles')}
-                        className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors"
-                      >
+                      <button onClick={() => setActiveMenu('subtitles')} className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
                         <span>Subtítulos</span>
                         <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
                           {isSubtitlesEnabled ? 'Español' : 'Desactivado'} <ChevronRight className="w-4 h-4 ml-1" />
@@ -653,23 +612,15 @@ function LunixPlayer({
                     </div>
                   )}
 
-                  {/* SUBMENÚ: VELOCIDAD */}
                   {activeMenu === 'speed' && (
                     <div className="flex flex-col py-2">
-                      <button 
-                        onClick={() => setActiveMenu('main')}
-                        className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors"
-                      >
+                      <button onClick={() => setActiveMenu('main')} className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors">
                         <ChevronLeft className="w-4 h-4 mr-2" /> Velocidad
                       </button>
                       {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
                         <button
                           key={rate}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPlaybackSpeed(rate);
-                            setIsSettingsMenuOpen(false);
-                          }}
+                          onClick={(e) => { e.stopPropagation(); setPlaybackSpeed(rate); setIsSettingsMenuOpen(false); }}
                           className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                         >
                           {rate}x
@@ -678,34 +629,20 @@ function LunixPlayer({
                     </div>
                   )}
 
-                  {/* SUBMENÚ: SUBTÍTULOS */}
                   {activeMenu === 'subtitles' && (
                     <div className="flex flex-col py-2">
-                      <button 
-                        onClick={() => setActiveMenu('main')}
-                        className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors"
-                      >
+                      <button onClick={() => setActiveMenu('main')} className="flex items-center px-4 py-3 text-sm font-bold text-gray-300 border-b border-gray-800 hover:bg-[#252525] hover:text-white transition-colors">
                         <ChevronLeft className="w-4 h-4 mr-2" /> Subtítulos
                       </button>
-                      
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setIsSubtitlesEnabled(false);
-                          setIsSettingsMenuOpen(false);
-                        }}
+                        onClick={(e) => { e.stopPropagation(); setIsSubtitlesEnabled(false); setIsSettingsMenuOpen(false); }}
                         className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${!isSubtitlesEnabled ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                       >
                         Desactivado {!isSubtitlesEnabled && <Check className="w-4 h-4" />}
                       </button>
-                      
                       {episode.subtitle_url && (
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setIsSubtitlesEnabled(true);
-                            setIsSettingsMenuOpen(false);
-                          }}
+                          onClick={(e) => { e.stopPropagation(); setIsSubtitlesEnabled(true); setIsSettingsMenuOpen(false); }}
                           className={`flex items-center justify-between px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${isSubtitlesEnabled ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
                         >
                           Español {isSubtitlesEnabled && <Check className="w-4 h-4" />}
@@ -727,6 +664,7 @@ function LunixPlayer({
     </div>
   );
 }
+
 // ============================================================================
 // Tarjeta de Episodio
 // ============================================================================
@@ -768,7 +706,6 @@ function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode;
       clearTimeout(fallbackTimer);
       setLoading(false);
     };
-
   }, [episode]);
 
   return (
@@ -798,10 +735,7 @@ function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode;
 
         {progressData && !progressData.isFinished && (
           <div className="absolute bottom-0 left-0 right-0 h-1 sm:h-1.5 bg-gray-600 z-20">
-            <div 
-              className="h-full bg-[#BB86FC]" 
-              style={{ width: `${(progressData.currentTime / progressData.duration) * 100}%` }}
-            />
+            <div className="h-full bg-[#BB86FC]" style={{ width: `${(progressData.currentTime / progressData.duration) * 100}%` }} />
           </div>
         )}
       </div>
@@ -826,11 +760,8 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [showUI, setShowUI] = useState(false);
-
   const [volume, setVolume] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState(false);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -842,12 +773,6 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
       setIsPlaying(false);
     }
   };
-
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.playbackRate = playbackSpeed;
-    }
-  }, [playbackSpeed]);
 
   useEffect(() => {
     let timeout: NodeJS.Timeout;
@@ -900,14 +825,6 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
       } else {
          videoRef.current.volume = volume;
       }
-    }
-  };
-
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen().catch(err => console.error(err));
-    } else {
-      document.exitFullscreen();
     }
   };
 
@@ -966,39 +883,6 @@ function LunixTrailerPlayer({ trailerUrl, posterUrl }: { trailerUrl: string, pos
               </div>
               <span className="text-white font-medium text-xs sm:text-sm tracking-wider">{formatTime(currentTime)} / {formatTime(duration)}</span>
             </div>
-
-            <div className="flex items-center space-x-3">
-              <div className="relative group/speed flex items-center">
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSpeedMenuOpen(!isSpeedMenuOpen);
-                  }}
-                  className="text-white hover:text-[#BB86FC] transition-colors pl-1 sm:pl-2"
-                >
-                  <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
-                </button>
-                <div className={`absolute bottom-full right-1/2 translate-x-1/2 mb-4 transition-all duration-300 flex flex-col bg-[#151515] rounded-xl overflow-hidden border border-gray-800 shadow-2xl ${isSpeedMenuOpen ? 'opacity-100 visible' : 'opacity-0 invisible group-hover/speed:opacity-100 group-hover/speed:visible'}`}>
-                  {[1.5, 1.25, 1, 0.75, 0.5].map((rate) => (
-                    <button
-                      key={rate}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPlaybackSpeed(rate);
-                        setIsSpeedMenuOpen(false);
-                      }}
-                      className={`px-6 py-3 text-sm font-bold transition-colors hover:bg-[#252525] ${playbackSpeed === rate ? 'text-[#BB86FC] bg-[#BB86FC]/10' : 'text-gray-300'}`}
-                    >
-                      {rate}x
-                    </button>
-                  ))}
-                </div>
-              </div>
-              
-              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors">
-                <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1022,12 +906,11 @@ export default function DetailScreen() {
   
   const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
   const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
-const [movieDuration, setMovieDuration] = useState<string | null>(null);
+  const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
   const [resumeInfo, setResumeInfo] = useState<{ text: string, episode: Episode | null, isResuming: boolean } | null>(null);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
-  // --- ESTADOS PARA USUARIO Y MENÚ ---
   const [user, setUser] = useState<any>(null);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [myListIds, setMyListIds] = useState<number[]>([]);
@@ -1035,8 +918,9 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
 
   const [nickname, setNickname] = useState("");
   const [avatarId, setAvatarId] = useState(1);
+  const [characterId, setCharacterId] = useState(0);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
   
-  // Leer la sesión y datos del usuario
   useEffect(() => {
     const fetchUserAndData = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -1050,6 +934,7 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
           setProgressDict(data.progress || {});
           setNickname(data.nickname || "");
           setAvatarId(data.avatar_id || 1);
+          setCharacterId(data.character_id || 0);
         } else if (error && error.code === 'PGRST116') {
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
@@ -1058,7 +943,9 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
         setProgressDict({});
         setNickname("");
         setAvatarId(1);
+        setCharacterId(0);
       }
+      setIsAuthLoading(false);
     };
     
     fetchUserAndData();
@@ -1069,7 +956,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
     return () => authListener.subscription.unsubscribe();
   }, [supabase]);
 
-  // Sincronizacion de progreso a Supabase
   const handleSaveProgress = async (url: string, time: number, duration: number) => {
     if (!user || !duration || duration === 0) return;
 
@@ -1079,13 +965,11 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
       if (time < 6) {
         if (newProgress[url]) {
           delete newProgress[url];
-          // Guardado silencioso en Supabase
           supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
         }
       } else {
         const isFinished = duration - time <= 120;
         newProgress[url] = { currentTime: time, duration, isFinished };
-        // Guardado silencioso en Supabase
         supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
       }
       return newProgress;
@@ -1098,6 +982,9 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
     setIsProfileMenuOpen(false);
     setMyListIds([]);
     setProgressDict({});
+    setNickname("");
+    setAvatarId(1);
+    setCharacterId(0);
     router.refresh();
   };
 
@@ -1108,7 +995,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
   const userAvatarConfig = AVATARS.find(a => a.id === avatarId) || AVATARS[0];
   const userGradient = userAvatarConfig.gradient;
 
-  // --- LOGIN ---
   const handlePlayRequest = async (ep: Episode) => {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
@@ -1198,13 +1084,11 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                 
                 let existingSeason = mergedSeasons.find(s => s.name === targetName);
                 
-                // Si no existe, crear
                 if (!existingSeason) {
                   existingSeason = { name: targetName, episodes: [] };
                   mergedSeasons.push(existingSeason);
                 }
                 
-                // Inyectar capitulo de la bd dentro de la carpeta
                 existingSeason.episodes.push({
                   title: ep.title,
                   videoUrl: ep.video_url,
@@ -1359,7 +1243,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
           </div>
           
           <div className="relative flex items-center space-x-3">
-            {/* Buscador */}
             <div className={`relative flex items-center transition-all duration-300 ${isSearchOpen ? 'w-48 sm:w-64 md:w-80 bg-[#1E1E1E] rounded-full border border-[#BB86FC] overflow-hidden' : 'w-10 sm:w-12 bg-transparent border border-transparent overflow-visible'}`}>
               {isSearchOpen ? (
                  <>
@@ -1380,8 +1263,9 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
               )}
             </div>
 
-            {/* Menu de Usuario */}
-            {user ? (
+            {isAuthLoading ? (
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#1E1E1E] animate-pulse"></div>
+            ) : user ? (
               <div 
                 className="relative group/profile"
                 onMouseEnter={() => setIsProfileMenuOpen(true)}
@@ -1389,9 +1273,23 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
               >
                 <button 
                   onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br ${userGradient} flex items-center justify-center text-white font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all drop-shadow-md`}
+                  className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden flex items-center justify-center shadow-lg ring-2 ring-transparent hover:ring-white transition-all drop-shadow-md"
                 >
-                  {userInitial}
+                  <div className={`absolute inset-0 bg-gradient-to-br ${userGradient} ${characterId !== 0 ? 'opacity-80' : 'opacity-100'}`} />
+                  
+                  {characterId !== 0 && CHARACTERS.find(c => c.id === characterId)?.img ? (
+                    <Image 
+                      src={CHARACTERS.find(c => c.id === characterId)!.img!} 
+                      alt="Avatar" 
+                      fill 
+                      className="object-contain drop-shadow-md z-10 pt-1" 
+                      sizes="48px" 
+                    />
+                  ) : (
+                    <span className="text-white font-extrabold text-lg sm:text-xl z-10">
+                      {userInitial}
+                    </span>
+                  )}
                 </button>
 
                 <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
@@ -1483,7 +1381,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                       <span>{movieDuration}</span>
                     </>
                   )}
-                  {/* Mostrar idioma solo en pelicula */}
                   {isMovie && (
                     <>
                       <span>•</span>
@@ -1506,7 +1403,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                   ))}
                 </div>
 
-                {/* SINOPSIS CON LOGICA DE VER MAS EN MOVILES */}
                 <div className="mb-6 md:mb-8 shrink-0 max-w-3xl">
                   <p className={`text-gray-300 text-sm sm:text-base md:text-lg leading-relaxed text-justify font-medium transition-all duration-300 ${!isDescExpanded ? 'line-clamp-3 md:line-clamp-none' : ''}`}>
                     {item.description}
@@ -1519,7 +1415,6 @@ const [movieDuration, setMovieDuration] = useState<string | null>(null);
                   </button>
                 </div>
 
-                {/* --- BOTON REPRODUCIR --- */}
                 <div className="flex flex-col items-start shrink-0 pb-4 mt-2">
                   {resumeInfo && (
                     <span className="text-[#BB86FC] text-xs sm:text-sm font-bold mb-3 pl-1 tracking-wider uppercase">

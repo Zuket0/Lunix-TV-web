@@ -5,22 +5,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
-import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS } from "@/lib/constants";
+import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS, AVATARS, CHARACTERS } from "@/lib/constants";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
   Loader2, X, Plus, Check, Volume2, VolumeX, ChevronLeft, ChevronRight, MenuIcon,  Star
 } from "lucide-react";
-
-const AVATARS = [
-  { id: 1, gradient: "from-[#BB86FC] to-indigo-600" },
-  { id: 2, gradient: "from-blue-500 to-cyan-500" },
-  { id: 3, gradient: "from-green-500 to-emerald-600" },
-  { id: 4, gradient: "from-yellow-400 to-orange-500" },
-  { id: 5, gradient: "from-red-500 to-rose-600" },
-  { id: 6, gradient: "from-pink-500 to-purple-600" },
-  { id: 7, gradient: "from-gray-400 to-gray-700" },
-  { id: 8, gradient: "from-teal-400 to-blue-700" },
-];
 
 interface CatalogItem {
   id: number;
@@ -232,9 +221,10 @@ export default function Home() {
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, { currentTime: number; duration: number; isFinished: boolean }>>({});
   
-  // ESTADOS PARA EL PERFIL
+// ESTADOS PARA EL PERFIL
   const [nickname, setNickname] = useState("");
   const [avatarId, setAvatarId] = useState(1);
+  const [characterId, setCharacterId] = useState(0);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   
   // ==========================================================================
@@ -282,6 +272,7 @@ export default function Home() {
           // Guardar nickname y avatar en los estados
           setNickname(data.nickname || "");
           setAvatarId(data.avatar_id || 1);
+          setCharacterId(data.character_id || 0);
         } else if (error && error.code === 'PGRST116') {
           await supabase.from('user_data').insert({ user_id: currentUser.id, my_list: [], progress: {} });
         }
@@ -369,7 +360,6 @@ export default function Home() {
           });
         });
 
-        // Si se empezo y NO se termino los episodios
         if (hasStartedAny && finishedEpisodes < totalEpisodes) {
           itemsMap.set(foundItem.id, foundItem);
         }
@@ -756,9 +746,25 @@ export default function Home() {
                 {/* BOLA DEL PERFIL DINÁMICA */}
                 <button 
                   onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br ${userGradient} flex items-center justify-center text-white font-extrabold text-lg sm:text-xl shadow-lg border-2 border-transparent hover:border-white transition-all drop-shadow-md`}
+                  className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden flex items-center justify-center shadow-lg ring-2 ring-transparent hover:ring-white transition-all drop-shadow-md"
                 >
-                  {userInitial}
+                  {/* Fondo Gradiente */}
+                  <div className={`absolute inset-0 bg-gradient-to-br ${AVATARS.find(a => a.id === avatarId)?.gradient || AVATARS[0].gradient} ${characterId !== 0 ? 'opacity-80' : 'opacity-100'}`} />
+                  
+                  {/* Si hay personaje, muestra. Si no, solo letra inicial. */}
+                  {characterId !== 0 && CHARACTERS.find(c => c.id === characterId)?.img ? (
+                    <Image 
+                      src={CHARACTERS.find(c => c.id === characterId)!.img!} 
+                      alt="Avatar" 
+                      fill 
+                      className="object-contain drop-shadow-md z-10 pt-1" 
+                      sizes="48px" 
+                    />
+                  ) : (
+                    <span className="text-white font-extrabold text-lg sm:text-xl z-10">
+                      {userInitial}
+                    </span>
+                  )}
                 </button>
 
                 <div className={`absolute top-full right-0 mt-3 w-48 bg-[#0a0a0a] border border-gray-800 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 z-[100] ${isProfileMenuOpen ? 'opacity-100 visible translate-y-0' : 'opacity-0 invisible -translate-y-2'}`}>
@@ -802,7 +808,6 @@ export default function Home() {
             </button>
           </div>
         </header>
-
         {isLoadingItems ? (
           <div className="flex-1 flex flex-col items-center justify-center text-gray-400">
             <Loader2 className="animate-spin w-12 h-12 md:w-16 md:h-16 mb-4 text-[#BB86FC]" />

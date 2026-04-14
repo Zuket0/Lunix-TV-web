@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
         hostname: 'imgur.com',
         port: '',
         pathname: '/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'vcjcqaoflqprfqodwjyo.supabase.co',
+        port: '',
+        pathname: '/**',
       }
     ],
   },
