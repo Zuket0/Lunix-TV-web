@@ -121,17 +121,18 @@ export default function ProfilePage() {
 
   useEffect(() => {
     async function loadAllData() {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      
+      if (authError || !user) {
         router.push("/login");
         return;
       }
-      setUserAuth(session.user);
+      setUserAuth(user);
 
       const [catRes, epRes, userRes] = await Promise.all([
         supabase.from('catalog').select('*'),
         supabase.from('episodes').select('*'),
-        supabase.from('user_data').select('*').eq('user_id', session.user.id).single()
+        supabase.from('user_data').select('*').eq('user_id', user.id).single()
       ]);
 
       setCatalog(catRes.data || []);

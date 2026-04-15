@@ -137,12 +137,13 @@ function LunixPlayer({
   useEffect(() => {
     async function fetchPreferences() {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
+      const { data: { user } } = await supabase.auth.getUser();
+      
+      if (user) {
         const { data } = await supabase
           .from('user_data')
           .select('autoplay_next, default_subtitles')
-          .eq('user_id', session.user.id)
+          .eq('user_id', user.id)
           .single();
         
         if (data) {
@@ -926,8 +927,9 @@ export default function DetailScreen() {
   
   useEffect(() => {
     const fetchUserAndData = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      const currentUser = session?.user || null;
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      const currentUser = user || null;
+      
       setUser(currentUser);
 
       if (currentUser) {
@@ -999,8 +1001,9 @@ export default function DetailScreen() {
   const userGradient = userAvatarConfig.gradient;
 
   const handlePlayRequest = async (ep: Episode) => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (!user) {
       router.push("/login");
     } else {
       setPlayingEpisode(ep);

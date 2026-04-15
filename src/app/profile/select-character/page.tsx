@@ -26,14 +26,15 @@ export default function SelectCharacterPage() {
 
   useEffect(() => {
     async function loadData() {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      
+      if (authError || !user) {
         router.push("/login");
         return;
       }
-      setUserAuth(session.user);
+      setUserAuth(user);
 
-      const { data: userRes } = await supabase.from('user_data').select('*').eq('user_id', session.user.id).single();
+      const { data: userRes } = await supabase.from('user_data').select('*').eq('user_id', user.id).single();
       
       if (userRes) {
         setNickname(userRes.nickname || "");

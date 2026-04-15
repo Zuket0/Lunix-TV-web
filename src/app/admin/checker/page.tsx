@@ -3,9 +3,13 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { checkVideoUrl } from "./actions";
-import { Play, Check, X, AlertTriangle, Loader2, Clock3, Trash2, RefreshCw } from "lucide-react";
+import { Play, Check, X, AlertTriangle, Loader2, Clock3, Trash2, RefreshCw, ExternalLink } from "lucide-react";
 
+// Interfaz actualizada con IDs para el ordenamiento
 interface LinkItem {
+  catalogId: number;
+  seasonNum: number;
+  episodeNum: number;
   title: string;
   url: string;
   type: string;
@@ -37,16 +41,24 @@ export default function AdminCheckerScreen() {
 
       const extractedLinks: LinkItem[] = [];
 
-      // RASTREO VIEJO
+      // RASTREO VIEJO (Películas y JSON)
       catalogData.forEach((item: any) => {
+        // Ignorar películas/series desactivadas
+        if (item.is_active === false) return;
+
         if ((item.type === 'movie' || item.type === 'pelicula') && item.videoUrl) {
-          extractedLinks.push({ title: item.title, url: item.videoUrl, type: 'Película', status: null });
+          extractedLinks.push({ 
+            catalogId: item.id, seasonNum: 0, episodeNum: 0, 
+            title: item.title, url: item.videoUrl, type: 'Película', status: null 
+          });
         } else if (item.seasons) {
-          item.seasons.forEach((season: any) => {
-            season.episodes.forEach((ep: any, index: number) => {
+          item.seasons.forEach((season: any, sIdx: number) => {
+            const sNum = season.season_number || sIdx + 1;
+            season.episodes.forEach((ep: any, eIdx: number) => {
               if (ep.videoUrl) {
                 extractedLinks.push({ 
-                  title: `${item.title} - ${season.name || 'T' + season.season_number} - Ep ${index + 1}`, 
+                  catalogId: item.id, seasonNum: sNum, episodeNum: eIdx + 1,
+                  title: `${item.title} - ${season.name || 'T' + sNum} - Ep ${eIdx + 1}`, 
                   url: ep.videoUrl, 
                   type: 'Episodio (JSON)', 
                   status: null 
@@ -57,14 +69,19 @@ export default function AdminCheckerScreen() {
         }
       });
 
-      // RASTREO NUEVO
+      // RASTREO NUEVO (Tabla Episodes)
       if (episodesData) {
         episodesData.forEach((ep: any) => {
           if (ep.video_url) {
             const series = catalogData.find((c: any) => c.id === ep.catalog_id);
-            const seriesTitle = series ? series.title : `Desconocido (ID: ${ep.catalog_id})`;
+            
+            // Ignorar serie desactivada o no existe
+            if (!series || series.is_active === false) return;
+            
+            const seriesTitle = series.title;
             
             extractedLinks.push({
+              catalogId: ep.catalog_id, seasonNum: ep.season_number, episodeNum: ep.episode_number,
               title: `${seriesTitle} - T${ep.season_number} - Ep ${ep.episode_number} (${ep.title})`,
               url: ep.video_url,
               type: 'Episodio (Tabla)',
@@ -73,6 +90,13 @@ export default function AdminCheckerScreen() {
           }
         });
       }
+
+      // ORDENAMIENTO ASCENDENTE
+      extractedLinks.sort((a, b) => {
+        if (a.catalogId !== b.catalogId) return a.catalogId - b.catalogId;
+        if (a.seasonNum !== b.seasonNum) return a.seasonNum - b.seasonNum;
+        return a.episodeNum - b.episodeNum;
+      });
 
       // FUSION CON LA MEMORIA LOCAL
       const savedResult = localStorage.getItem(STORAGE_KEY);
@@ -140,7 +164,7 @@ export default function AdminCheckerScreen() {
   const scanSingleLink = async (index: number) => {
     if (isScanning) return; 
 
-    // Poner el link específico en estado de "CARGANDO"
+    // Poner estado de "CARGANDO"
     setLinks(prev => {
       const newLinks = [...prev];
       newLinks[index].status = 'SCANNING';
@@ -170,7 +194,7 @@ export default function AdminCheckerScreen() {
     if (status === 'SCANNING') return <div className="flex items-center text-[#BB86FC]"><Loader2 className="w-4 h-4 mr-1 animate-spin"/> Analizando...</div>;
     if (status === null) return <span className="text-gray-500 font-medium">- Pendiente -</span>;
     if (status === 200 || status === 302) return <div className="flex items-center text-green-500"><Check className="w-5 h-5 mr-1"/> OK</div>;
-    if (status === 404 || status === 410) return <div className="flex items-center text-red-500"><X className="w-5 h-5 mr-1"/> Borrado</div>;
+    if (status === 404 || status === 410 || status === 403) return <div className="flex items-center text-red-500"><X className="w-5 h-5 mr-1"/> Borrado</div>;
     if (status === 500 || status === 503) return <div className="flex items-center text-yellow-500"><AlertTriangle className="w-5 h-5 mr-1"/> Saturado</div>;
     if (status === 'TIMEOUT') return <div className="flex items-center text-orange-500"><Clock3 className="w-5 h-5 mr-1"/> No responde</div>;
     return <div className="flex items-center text-gray-400"><AlertTriangle className="w-5 h-5 mr-1"/> {status}</div>;
@@ -227,7 +251,7 @@ export default function AdminCheckerScreen() {
         </div>
         <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-red-900/30">
           <div className="text-red-500 text-xs md:text-sm">Caídos</div>
-          <div className="text-xl md:text-2xl font-bold mt-1 text-red-500">{links.filter(l => l.status === 404 || l.status === 410).length}</div>
+          <div className="text-xl md:text-2xl font-bold mt-1 text-red-500">{links.filter(l => l.status === 404 || l.status === 410 || l.status === 403).length}</div>
         </div>
         <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-yellow-900/30">
           <div className="text-yellow-500 text-xs md:text-sm">Problemas</div>
@@ -253,26 +277,44 @@ export default function AdminCheckerScreen() {
             >
               <div className="col-span-7 md:col-span-6 text-xs md:text-sm pr-2 md:pr-4 truncate" title={link.url}>
                 {currentIndex === index && isScanning ? <Loader2 className="inline w-3 h-3 md:w-4 md:h-4 mr-2 animate-spin text-[#BB86FC]" /> : null}
+                {/* Mostrar el ID */}
+                <span className="text-gray-500 font-bold mr-2">[{link.catalogId}]</span>
                 {link.title}
               </div>
               <div className="hidden md:block md:col-span-3 text-sm text-gray-400 truncate pr-2">{link.type}</div>
               
-              {/* Boton de Recarga Individual */}
+              {/* Botones de Acción Individual */}
               <div className="col-span-5 md:col-span-3 flex items-center justify-between font-bold text-xs md:text-sm">
                 {getStatusUI(link.status)}
                 
-                <button 
-                  onClick={() => scanSingleLink(index)}
-                  disabled={isScanning || link.status === 'SCANNING'}
-                  className={`p-1.5 rounded-md transition-colors ${isScanning || link.status === 'SCANNING' ? 'opacity-30 cursor-not-allowed' : 'text-gray-500 hover:text-[#BB86FC] hover:bg-[#BB86FC]/10'}`}
-                  title="Reanalizar este enlace"
-                >
-                  <RefreshCw className={`w-4 h-4 ${link.status === 'SCANNING' ? 'animate-spin text-[#BB86FC]' : ''}`} />
-                </button>
+                <div className="flex items-center space-x-1">
+                  <a 
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 rounded-md transition-colors text-gray-500 hover:text-white hover:bg-white/10"
+                    title="Probar enlace manualmente en nueva pestaña"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                  <button 
+                    onClick={() => scanSingleLink(index)}
+                    disabled={isScanning || link.status === 'SCANNING'}
+                    className={`p-1.5 rounded-md transition-colors ${isScanning || link.status === 'SCANNING' ? 'opacity-30 cursor-not-allowed' : 'text-gray-500 hover:text-[#BB86FC] hover:bg-[#BB86FC]/10'}`}
+                    title="Reanalizar este enlace"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${link.status === 'SCANNING' ? 'animate-spin text-[#BB86FC]' : ''}`} />
+                  </button>
+                </div>
               </div>
 
             </div>
           ))}
+          {links.length === 0 && (
+            <div className="text-center text-gray-500 py-10 text-sm">
+              No hay enlaces para analizar o todo el contenido está desactivado.
+            </div>
+          )}
         </div>
       </div>
     </div>

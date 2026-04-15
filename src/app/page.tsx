@@ -262,8 +262,9 @@ export default function Home() {
   // CARGAR USUARIO Y SUS DATOS DESDE SUPABASE
   useEffect(() => {
     const fetchUserAndData = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      const currentUser = session?.user || null;
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      const currentUser = user || null;
+      
       setUser(currentUser);
 
       if (currentUser) {
@@ -284,6 +285,7 @@ export default function Home() {
         setProgressDict({});
         setNickname("");
         setAvatarId(1);
+        setCharacterId(0);
       }
       
       setIsAuthLoading(false);
