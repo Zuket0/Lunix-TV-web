@@ -6,7 +6,8 @@ import Image from "next/image";
 import { 
   Film, Tv, Plus, Save, Loader2, PenTool, LayoutGrid, 
   AlignLeft, Hash, Star, Calendar, User, Tag, MapPin, 
-  Volume2, Link as LinkIcon, Image as ImageIcon, Edit2, Trash2, X
+  Volume2, Link as LinkIcon, Image as ImageIcon, Edit2, Trash2, X,
+  ArrowLeft, AlertTriangle
 } from "lucide-react";
 
 export default function AdminDraftsPage() {
@@ -15,11 +16,17 @@ export default function AdminDraftsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
+    const [showMobileForm, setShowMobileForm] = useState(false);
+
+  // ESTADOS DE MODALES PERSONALIZADOS
+  const [actionMenu, setActionMenu] = useState<{isOpen: boolean, item: any | null}>({ isOpen: false, item: null });
+  const [customDialog, setCustomDialog] = useState({ 
+    isOpen: false, title: "", message: "", type: "alert", isDestructive: false, onConfirm: () => {} 
+  });
+
   // ESTADO DE EDICIÓN
   const [editingId, setEditingId] = useState<number | null>(null);
   const [originalSeasonsData, setOriginalSeasonsData] = useState<any[]>([]);
-
-  // DISPARADOR PARA RECALCULAR ID
   const [refreshIdTrigger, setRefreshIdTrigger] = useState(0);
 
   // Formulario
@@ -51,24 +58,11 @@ export default function AdminDraftsPage() {
   useEffect(() => {
     async function calculateNextId() {
       if (editingId) return;
+      let minId = 1, maxId = 1000, defaultId = 1;
 
-      let minId = 1;
-      let maxId = 1000;
-      let defaultId = 1;
-
-      if (type === 'movie') {
-        minId = 1;
-        maxId = 1000;
-        defaultId = 1;
-      } else if (type === 'series') {
-        minId = 1001;
-        maxId = 2000;
-        defaultId = 1001;
-      } else if (type === 'anime') {
-        minId = 2001;
-        maxId = 3000;
-        defaultId = 2001;
-      }
+      if (type === 'movie') { minId = 1; maxId = 1000; defaultId = 1; } 
+      else if (type === 'series') { minId = 1001; maxId = 2000; defaultId = 1001; } 
+      else if (type === 'anime') { minId = 2001; maxId = 3000; defaultId = 2001; }
 
       const { data, error } = await supabase
         .from('catalog')
@@ -78,11 +72,8 @@ export default function AdminDraftsPage() {
         .order('id', { ascending: false })
         .limit(1);
 
-      if (error || !data || data.length === 0) {
-        setId(String(defaultId));
-      } else {
-        setId(String(Number(data[0].id) + 1));
-      }
+      if (error || !data || data.length === 0) setId(String(defaultId));
+      else setId(String(Number(data[0].id) + 1));
     }
     calculateNextId();
   }, [type, editingId, refreshIdTrigger, supabase]);
@@ -95,9 +86,7 @@ export default function AdminDraftsPage() {
         while (newArr.length < seasonCount) newArr.push("");
         return newArr.slice(0, seasonCount);
       });
-    } else {
-      setSeasonNames([]);
-    }
+    } else setSeasonNames([]);
   }, [seasonCount]);
 
   const updateSeasonName = (index: number, val: string) => {
@@ -108,20 +97,37 @@ export default function AdminDraftsPage() {
 
   const fetchDrafts = async () => {
     setIsLoading(true);
-    const { data } = await supabase
-      .from("catalog")
-      .select("*")
-      .eq("is_active", false)
-      .order("created_at", { ascending: false });
-    
+    const { data } = await supabase.from("catalog").select("*").eq("is_active", false).order("created_at", { ascending: false });
     if (data) setDrafts(data);
     setIsLoading(false);
   };
 
-  // CARGAR DATOS PARA EDITAR
-  const handleEdit = (item: any) => {
-    if (editingId && !window.confirm("¿Estás seguro de descartar los cambios actuales en el formulario?")) return;
+  // FUNCIONES DE MODALES 
+  const showAlert = (title: string, message: string) => {
+    setCustomDialog({ isOpen: true, title, message, type: "alert", isDestructive: false, onConfirm: () => {} });
+  };
 
+  const showConfirm = (title: string, message: string, onConfirm: () => void, isDestructive = false) => {
+    setCustomDialog({ isOpen: true, title, message, type: "confirm", isDestructive, onConfirm });
+  };
+
+  // ACCIONES DEL FORMULARIO
+  const handleCardClick = (item: any) => {
+    setActionMenu({ isOpen: true, item });
+  };
+
+  const handleEditInit = () => {
+    const item = actionMenu.item;
+    setActionMenu({ isOpen: false, item: null });
+    
+    if (title !== "" && !editingId) {
+       showConfirm("Descartar borrador actual", "¿Tienes datos sin guardar en el formulario. ¿Deseas sobreescribirlos para editar este título?", () => loadDataIntoForm(item));
+       return;
+    }
+    loadDataIntoForm(item);
+  };
+
+  const loadDataIntoForm = (item: any) => {
     setEditingId(item.id);
     setId(String(item.id));
     setType(item.type);
@@ -131,13 +137,7 @@ export default function AdminDraftsPage() {
     setImage(item.image || "");
     setLogo(item.logo || "");
     setAuthor(item.author || "");
-    
-    if (item.genres && item.genres.length > 0) {
-      setGenres(JSON.stringify(item.genres));
-    } else {
-      setGenres("");
-    }
-    
+    setGenres(item.genres && item.genres.length > 0 ? JSON.stringify(item.genres) : "");
     setDescription(item.description || "");
     setVideoUrl(item.videoUrl || "");
     setTrailerUrl(item.trailerUrl || "");
@@ -154,54 +154,47 @@ export default function AdminDraftsPage() {
       setSeasonNames([]);
       setOriginalSeasonsData([]);
     }
+    setShowMobileForm(true);
   };
 
-  const handleCancelEdit = () => {
-    if (window.confirm("¿Seguro que quieres cancelar la edición? Se perderán los cambios no guardados.")) {
+  const handleCancelEditClick = () => {
+    if (title !== "") {
+      showConfirm("Cancelar edición", "¿Seguro que quieres descartar los cambios? Perderás lo que hayas modificado.", () => {
+        resetForm();
+      }, true);
+    } else {
       resetForm();
     }
   };
 
-  const handleDelete = async (deleteId: number, itemTitle: string) => {
-    if (window.confirm(`¿Estás completamente seguro de eliminar el borrador de "${itemTitle}"? Esta acción no se puede deshacer.`)) {
-      await supabase.from('catalog').delete().eq('id', deleteId);
-      if (editingId === deleteId) resetForm();
-      fetchDrafts();
-    }
+  const handleDeleteRequest = () => {
+    const item = actionMenu.item;
+    setActionMenu({ isOpen: false, item: null });
+    showConfirm("Eliminar Borrador", `¿Estás completamente seguro de eliminar el borrador de "${item.title}"? Esta acción no se puede deshacer.`, () => executeDelete(item.id), true);
+  };
+
+  const executeDelete = async (deleteId: number) => {
+    await supabase.from('catalog').delete().eq('id', deleteId);
+    if (editingId === deleteId) resetForm();
+    fetchDrafts();
   };
 
   const resetForm = () => {
     setEditingId(null);
-    setTitle("");
-    setRating("");
-    setYear("");
-    setImage("");
-    setLogo("");
-    setAuthor("");
-    setGenres("");
-    setDescription("");
-    setVideoUrl("");
-    setTrailerUrl("");
-    setOrigin("");
-    setAudio("none");
-    setSubtitleUrl("");
-    setSeasonCount(0);
-    setOriginalSeasonsData([]);
+    setTitle(""); setRating(""); setYear(""); setImage(""); setLogo(""); setAuthor(""); setGenres(""); setDescription("");
+    setVideoUrl(""); setTrailerUrl(""); setOrigin(""); setAudio("none"); setSubtitleUrl(""); setSeasonCount(0); setOriginalSeasonsData([]);
     setRefreshIdTrigger(prev => prev + 1); 
+    setShowMobileForm(false);
   };
 
-  // UTILIDADES DE FORMATEO AUTOMÁTICO
+  // UTILIDADES
   const formatDropboxUrl = (url: string) => {
     if (!url) return "";
     let cleanUrl = url.trim();
     const lastAmpersand = cleanUrl.lastIndexOf('&');
-    if (lastAmpersand !== -1) {
-      return cleanUrl.substring(0, lastAmpersand + 1) + "raw=1";
-    }
+    if (lastAmpersand !== -1) return cleanUrl.substring(0, lastAmpersand + 1) + "raw=1";
     const lastQuestion = cleanUrl.lastIndexOf('?');
-    if (lastQuestion !== -1) {
-      return cleanUrl.substring(0, lastQuestion + 1) + "raw=1";
-    }
+    if (lastQuestion !== -1) return cleanUrl.substring(0, lastQuestion + 1) + "raw=1";
     return cleanUrl;
   };
 
@@ -209,11 +202,8 @@ export default function AdminDraftsPage() {
     if (!rawGenres) return [];
     let trimmed = rawGenres.trim();
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch (e) {
-        return trimmed.replace(/[\[\]"]/g, '').split(',').map(g => g.trim()).filter(Boolean);
-      }
+      try { return JSON.parse(trimmed); } 
+      catch (e) { return trimmed.replace(/[\[\]"]/g, '').split(',').map(g => g.trim()).filter(Boolean); }
     }
     return trimmed.split(',').map(g => g.trim()).filter(Boolean);
   };
@@ -230,43 +220,28 @@ export default function AdminDraftsPage() {
 
     let generatedSeasons = null;
     if ((type === 'series' || type === 'anime') && seasonCount > 0) {
-      generatedSeasons = seasonNames.map((name, index) => {
-        const existingEpisodes = originalSeasonsData[index]?.episodes || [];
-        return {
-          season_number: index + 1,
-          name: name || `Temporada ${index + 1}`,
-          episodes: existingEpisodes
-        };
-      });
+      generatedSeasons = seasonNames.map((name, index) => ({
+        season_number: index + 1,
+        name: name || `Temporada ${index + 1}`,
+        episodes: originalSeasonsData[index]?.episodes || []
+      }));
     }
 
     const payload = {
-      id: Number(id),
-      type: type,
-      title: title.trim(),
-      rating: rating ? Number(rating) : null,
-      year: year.trim() ? year.trim() : null,
-      image: finalImage,
-      logo: type !== 'movie' ? logo.trim() : null,
-      author: author.trim(),
-      genres: formatGenres(genres),
-      description: description.trim(),
-      videoUrl: type === 'movie' ? videoUrl.trim() : null,
-      trailerUrl: formatDropboxUrl(trailerUrl),
-      seasons: generatedSeasons,
-      origin: origin.trim(),
-      audio: audio === 'none' ? null : audio,
-      subtitle_url: subtitleUrl.trim(),
+      id: Number(id), type, title: title.trim(), rating: rating ? Number(rating) : null, year: year.trim() ? year.trim() : null,
+      image: finalImage, logo: type !== 'movie' ? logo.trim() : null, author: author.trim(), genres: formatGenres(genres),
+      description: description.trim(), videoUrl: type === 'movie' ? videoUrl.trim() : null, trailerUrl: formatDropboxUrl(trailerUrl),
+      seasons: generatedSeasons, origin: origin.trim(), audio: audio === 'none' ? null : audio, subtitle_url: subtitleUrl.trim(),
       is_active: false
     };
 
     if (editingId) {
       const { error } = await supabase.from('catalog').update(payload).eq('id', editingId);
-      if (error) alert(`Error al actualizar: ${error.message}`);
+      if (error) showAlert("Error", `No se pudo actualizar: ${error.message}`);
       else resetForm();
     } else {
       const { error } = await supabase.from('catalog').insert(payload);
-      if (error) alert(`Error al crear: ${error.message}`);
+      if (error) showAlert("Error", `No se pudo crear: ${error.message}`);
       else resetForm();
     }
 
@@ -275,26 +250,69 @@ export default function AdminDraftsPage() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row h-screen bg-[#0F0F0F] text-white overflow-hidden">
+    <div className="flex flex-col lg:flex-row h-screen bg-[#0F0F0F] text-white overflow-hidden relative">
       
       <style dangerouslySetInnerHTML={{__html: `
         .custom-scrollbar-purple::-webkit-scrollbar { width: 6px; height: 6px; }
         .custom-scrollbar-purple::-webkit-scrollbar-track { background: transparent; border-radius: 10px; }
         .custom-scrollbar-purple::-webkit-scrollbar-thumb { background-color: #333; border-radius: 10px; }
         .custom-scrollbar-purple::-webkit-scrollbar-thumb:hover { background-color: #BB86FC; }
-        
-        input[type="number"]::-webkit-inner-spin-button,
-        input[type="number"]::-webkit-outer-spin-button {
-          -webkit-appearance: none;
-          margin: 0;
-        }
-        input[type="number"] {
-          -moz-appearance: textfield;
-        }
+        input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type="number"] { -moz-appearance: textfield; }
       `}} />
 
+      {/* COMPONENTES MODALES */}
+      
+      {/* Modal de Opciones */}
+      {actionMenu.isOpen && actionMenu.item && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setActionMenu({isOpen: false, item: null})}>
+          <div className="bg-[#151515] border border-gray-800 rounded-2xl p-6 w-full max-w-sm flex flex-col items-center shadow-2xl" onClick={e => e.stopPropagation()}>
+            <h3 className="text-xl font-bold mb-2 text-center">{actionMenu.item.title}</h3>
+            <p className="text-gray-400 text-sm mb-6 text-center">¿Qué deseas hacer con este borrador?</p>
+            <div className="w-full space-y-3">
+              <button onClick={handleEditInit} className="w-full flex items-center justify-center bg-[#BB86FC] text-black font-bold py-3 rounded-xl hover:bg-white transition-colors">
+                <Edit2 className="w-5 h-5 mr-2" /> Editar Borrador
+              </button>
+              <button onClick={handleDeleteRequest} className="w-full flex items-center justify-center bg-red-500/10 text-red-500 border border-red-500/30 font-bold py-3 rounded-xl hover:bg-red-500 hover:text-white transition-colors">
+                <Trash2 className="w-5 h-5 mr-2" /> Eliminar Definitivamente
+              </button>
+              <button onClick={() => setActionMenu({isOpen: false, item: null})} className="w-full py-3 text-gray-500 font-bold hover:text-white transition-colors">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Global (Alertas y Confirmaciones) */}
+      {customDialog.isOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-[#151515] border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl">
+            <div className="flex items-center mb-4">
+              {customDialog.isDestructive ? <AlertTriangle className="w-6 h-6 text-red-500 mr-3" /> : <PenTool className="w-6 h-6 text-[#BB86FC] mr-3" />}
+              <h3 className="text-xl font-bold">{customDialog.title}</h3>
+            </div>
+            <p className="text-gray-400 text-sm mb-8 leading-relaxed">{customDialog.message}</p>
+            <div className="flex justify-end space-x-3">
+              {customDialog.type === "confirm" && (
+                <button onClick={() => setCustomDialog(prev => ({...prev, isOpen: false}))} className="px-5 py-2.5 rounded-xl font-bold text-gray-400 hover:text-white hover:bg-white/5 transition-colors">
+                  Cancelar
+                </button>
+              )}
+              <button 
+                onClick={() => { customDialog.onConfirm(); setCustomDialog(prev => ({...prev, isOpen: false})); }} 
+                className={`px-5 py-2.5 rounded-xl font-bold transition-colors ${customDialog.isDestructive ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-[#BB86FC] text-black hover:bg-white'}`}
+              >
+                {customDialog.type === "alert" ? "Entendido" : "Confirmar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
       {/* ÁREA CENTRAL: GRILLA DE BORRADORES */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className={`flex-1 flex flex-col min-w-0 overflow-hidden transition-all ${showMobileForm ? 'hidden lg:flex' : 'flex'}`}>
         <div className="p-6 md:p-8 border-b border-gray-800/50 bg-[#151515]/80 backdrop-blur-md shrink-0">
           <h1 className="text-2xl md:text-3xl font-bold flex items-center">
             <PenTool className="mr-3 text-[#BB86FC]" /> 
@@ -305,7 +323,7 @@ export default function AdminDraftsPage() {
           </p>
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-6 md:p-8">
+        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-6 md:p-8 relative">
           {isLoading ? (
             <div className="h-full flex items-center justify-center">
               <Loader2 className="w-12 h-12 text-[#BB86FC] animate-spin" />
@@ -316,67 +334,61 @@ export default function AdminDraftsPage() {
               <p>No tienes ningún borrador en este momento.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6 pb-20 lg:pb-0">
               {drafts.map(item => (
-                <div key={item.id} className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#1E1E1E] border border-gray-800 transition-all shadow-lg">
+                <div 
+                  key={item.id} 
+                  onClick={() => handleCardClick(item)}
+                  className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#1E1E1E] border border-gray-800 hover:border-[#BB86FC] transition-all shadow-lg cursor-pointer"
+                >
                   {item.image ? (
-                    <Image src={item.image} alt={item.title} fill className="object-cover transition-transform duration-500" sizes="(max-width: 640px) 50vw, 20vw" />
+                    <Image src={item.image} alt={item.title} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 640px) 50vw, 20vw" />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center text-gray-600">
                       <ImageIcon className="w-10 h-10" />
                     </div>
                   )}
-                  
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-100 flex flex-col justify-end p-3 pointer-events-none">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent flex flex-col justify-end p-3">
                     <span className="text-xs font-extrabold text-[#BB86FC] mb-1">[{item.id}] {item.type.toUpperCase()}</span>
                     <h3 className="font-bold text-sm text-white line-clamp-2">{item.title}</h3>
                   </div>
-
-                  <div className="absolute inset-0 bg-black/70 backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-center justify-center space-y-3 z-10">
-                    <button 
-                      onClick={() => handleEdit(item)}
-                      className="flex items-center bg-[#BB86FC] text-black px-4 py-2 rounded-lg font-bold text-sm hover:scale-105 transition-transform"
-                    >
-                      <Edit2 className="w-4 h-4 mr-2" /> Editar
-                    </button>
-                    <button 
-                      onClick={() => handleDelete(item.id, item.title)}
-                      className="flex items-center bg-red-500/20 text-red-500 border border-red-500/50 px-4 py-2 rounded-lg font-bold text-sm hover:bg-red-500 hover:text-white transition-all"
-                    >
-                      <Trash2 className="w-4 h-4 mr-2" /> Eliminar
-                    </button>
-                  </div>
-
-                  {editingId === item.id && (
-                    <div className="absolute inset-0 border-4 border-[#BB86FC] rounded-xl z-20 pointer-events-none"></div>
-                  )}
+                  {editingId === item.id && <div className="absolute inset-0 border-4 border-[#BB86FC] rounded-xl z-20 pointer-events-none"></div>}
                 </div>
               ))}
             </div>
           )}
+
+          {/* BOTÓN FLOTANTE (FAB) SOLO MOVIL */}
+          <button 
+            onClick={() => setShowMobileForm(true)}
+            className="lg:hidden fixed bottom-6 right-6 bg-[#BB86FC] text-black p-4 rounded-full shadow-[0_0_20px_rgba(187,134,252,0.4)] z-40 hover:scale-105 transition-transform"
+          >
+            <Plus className="w-6 h-6" />
+          </button>
         </div>
       </div>
 
-      {/* ÁREA DERECHA: FORMULARIO */}
-      <div className="w-full lg:w-[450px] xl:w-[500px] shrink-0 border-l border-gray-800 bg-[#151515] flex flex-col h-full overflow-hidden">
-        <div className={`p-6 border-b border-gray-800 shrink-0 flex items-center justify-between ${editingId ? 'bg-[#BB86FC]/10' : 'bg-[#1A1A1A]'}`}>
-          <h2 className="text-lg font-bold flex items-center">
-            {editingId ? (
-              <><Edit2 className="mr-2 text-[#BB86FC] w-5 h-5" /> Editando: [{editingId}]</>
-            ) : (
-              <><Plus className="mr-2 text-[#BB86FC] w-5 h-5" /> Nuevo Borrador</>
-            )}
-          </h2>
+      {/* ÁREA DERECHA: FORMULARIO*/}
+      <div className={`w-full lg:w-[450px] xl:w-[500px] shrink-0 border-l border-gray-800 bg-[#151515] flex-col h-full overflow-hidden transition-all z-40 absolute lg:relative inset-0 lg:inset-auto ${showMobileForm ? 'flex' : 'hidden lg:flex'}`}>
+        <div className={`p-4 lg:p-6 border-b border-gray-800 shrink-0 flex items-center justify-between ${editingId ? 'bg-[#BB86FC]/10' : 'bg-[#1A1A1A]'}`}>
+          <div className="flex items-center">
+            {/* Botón atrás móvil */}
+            <button onClick={() => { if(title!=="" && !editingId){ showConfirm("Descartar", "¿Salir sin guardar?", () => setShowMobileForm(false), true) } else { setShowMobileForm(false); resetForm(); } }} className="mr-3 lg:hidden p-2 bg-[#252525] rounded-full text-white">
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h2 className="text-base lg:text-lg font-bold flex items-center">
+              {editingId ? <><Edit2 className="mr-2 text-[#BB86FC] w-4 h-4 lg:w-5 lg:h-5" /> Editando: [{editingId}]</> : <><Plus className="mr-2 text-[#BB86FC] w-4 h-4 lg:w-5 lg:h-5" /> Nuevo Borrador</>}
+            </h2>
+          </div>
           {editingId && (
-            <button onClick={handleCancelEdit} className="p-2 bg-gray-800 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors" title="Cancelar edición">
+            <button onClick={handleCancelEditClick} className="p-2 bg-gray-800 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors" title="Cancelar edición">
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-6">
-          <form onSubmit={handleSubmit} className="space-y-5">
-            
+        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-4 lg:p-6">
+          <form onSubmit={handleSubmit} className="space-y-5 pb-10 lg:pb-0">
             {/* TIPO Y ID */}
             <div className="flex space-x-4">
               <div className="flex-1">
@@ -518,7 +530,7 @@ export default function AdminDraftsPage() {
               </button>
               
               {editingId && (
-                <button type="button" onClick={handleCancelEdit} disabled={isSaving} className="w-full bg-transparent text-gray-500 font-bold py-3 rounded-xl hover:text-white transition-colors text-sm disabled:opacity-50">
+                <button type="button" onClick={handleCancelEditClick} disabled={isSaving} className="w-full bg-transparent text-gray-500 font-bold py-3 rounded-xl hover:text-white transition-colors text-sm disabled:opacity-50">
                   Cancelar Edición
                 </button>
               )}
