@@ -655,10 +655,11 @@ function LunixPlayer({
 
                 </div>
               </div>
+
+                <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors" title="Pantalla completa">
+                  <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
               
-              <button onClick={toggleFullscreen} className="text-white hover:text-[#BB86FC] transition-colors">
-                <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
             </div>
           </div>
         </div>
