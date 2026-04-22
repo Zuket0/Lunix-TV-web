@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/utils/supabase/client";
 import Image from "next/image";
 import { 
   Film, Tv, Plus, Save, Loader2, PenTool, LayoutGrid, 
   AlignLeft, Hash, Star, Calendar, User, Tag, MapPin, 
   Volume2, Link as LinkIcon, Image as ImageIcon, Edit2, Trash2, X,
-  ArrowLeft, AlertTriangle
+  ArrowLeft, AlertTriangle, Filter, ChevronDown
 } from "lucide-react";
 
 export default function AdminDraftsPage() {
@@ -16,9 +16,33 @@ export default function AdminDraftsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-    const [showMobileForm, setShowMobileForm] = useState(false);
+  // FILTRO DE GRILLA
+  const [filterType, setFilterType] = useState<string>("all");
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
 
-  // ESTADOS DE MODALES PERSONALIZADOS
+  // CERRAR FILTRO AL HACER CLICK AFUERA
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (filterRef.current && !filterRef.current.contains(event.target as Node)) {
+        setIsFilterOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filterOptions = [
+    { id: "all", label: "Todos los contenidos" },
+    { id: "movie", label: "Solo Películas" },
+    { id: "serie", label: "Solo Series" },
+    { id: "anime", label: "Solo Animes" }
+  ];
+
+  // RESPONSIVE MOBILE
+  const [showMobileForm, setShowMobileForm] = useState(false);
+
+  // MODALES PERSONALIZADOS
   const [actionMenu, setActionMenu] = useState<{isOpen: boolean, item: any | null}>({ isOpen: false, item: null });
   const [customDialog, setCustomDialog] = useState({ 
     isOpen: false, title: "", message: "", type: "alert", isDestructive: false, onConfirm: () => {} 
@@ -26,6 +50,7 @@ export default function AdminDraftsPage() {
 
   // ESTADO DE EDICIÓN
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [originalType, setOriginalType] = useState<string>("");
   const [originalSeasonsData, setOriginalSeasonsData] = useState<any[]>([]);
   const [refreshIdTrigger, setRefreshIdTrigger] = useState(0);
 
@@ -46,7 +71,6 @@ export default function AdminDraftsPage() {
   const [audio, setAudio] = useState("none");
   const [subtitleUrl, setSubtitleUrl] = useState("");
   
-  // Temporadas
   const [seasonCount, setSeasonCount] = useState<number>(0);
   const [seasonNames, setSeasonNames] = useState<string[]>([]);
 
@@ -54,14 +78,18 @@ export default function AdminDraftsPage() {
     fetchDrafts();
   }, [supabase]);
 
-  // CALCULAR SIGUIENTE ID AUTO
+  // CÁLCULO DE ID AUTO
   useEffect(() => {
     async function calculateNextId() {
-      if (editingId) return;
+      if (editingId && type === originalType) {
+        setId(String(editingId));
+        return;
+      }
+
       let minId = 1, maxId = 1000, defaultId = 1;
 
       if (type === 'movie') { minId = 1; maxId = 1000; defaultId = 1; } 
-      else if (type === 'series') { minId = 1001; maxId = 2000; defaultId = 1001; } 
+      else if (type === 'serie') { minId = 1001; maxId = 2000; defaultId = 1001; } 
       else if (type === 'anime') { minId = 2001; maxId = 3000; defaultId = 2001; }
 
       const { data, error } = await supabase
@@ -76,9 +104,8 @@ export default function AdminDraftsPage() {
       else setId(String(Number(data[0].id) + 1));
     }
     calculateNextId();
-  }, [type, editingId, refreshIdTrigger, supabase]);
+  }, [type, editingId, originalType, refreshIdTrigger, supabase]);
 
-  // MANEJO DE TEMPORADAS
   useEffect(() => {
     if (seasonCount > 0) {
       setSeasonNames(prev => {
@@ -102,7 +129,9 @@ export default function AdminDraftsPage() {
     setIsLoading(false);
   };
 
-  // FUNCIONES DE MODALES 
+  // FILTRADO DE DATOS
+  const filteredDrafts = drafts.filter(d => filterType === "all" || d.type === filterType);
+
   const showAlert = (title: string, message: string) => {
     setCustomDialog({ isOpen: true, title, message, type: "alert", isDestructive: false, onConfirm: () => {} });
   };
@@ -111,7 +140,6 @@ export default function AdminDraftsPage() {
     setCustomDialog({ isOpen: true, title, message, type: "confirm", isDestructive, onConfirm });
   };
 
-  // ACCIONES DEL FORMULARIO
   const handleCardClick = (item: any) => {
     setActionMenu({ isOpen: true, item });
   };
@@ -121,7 +149,7 @@ export default function AdminDraftsPage() {
     setActionMenu({ isOpen: false, item: null });
     
     if (title !== "" && !editingId) {
-       showConfirm("Descartar borrador actual", "¿Tienes datos sin guardar en el formulario. ¿Deseas sobreescribirlos para editar este título?", () => loadDataIntoForm(item));
+       showConfirm("Descartar borrador", "Hay datos sin guardar en el formulario. ¿Deseas descartarlos para editar este título?", () => loadDataIntoForm(item));
        return;
     }
     loadDataIntoForm(item);
@@ -129,6 +157,7 @@ export default function AdminDraftsPage() {
 
   const loadDataIntoForm = (item: any) => {
     setEditingId(item.id);
+    setOriginalType(item.type);
     setId(String(item.id));
     setType(item.type);
     setTitle(item.title || "");
@@ -145,7 +174,7 @@ export default function AdminDraftsPage() {
     setAudio(item.audio || "none");
     setSubtitleUrl(item.subtitle_url || "");
 
-    if ((item.type === 'series' || item.type === 'anime') && item.seasons) {
+    if ((item.type === 'serie' || item.type === 'anime') && item.seasons) {
       setSeasonCount(item.seasons.length);
       setSeasonNames(item.seasons.map((s: any) => s.name));
       setOriginalSeasonsData(item.seasons);
@@ -170,7 +199,7 @@ export default function AdminDraftsPage() {
   const handleDeleteRequest = () => {
     const item = actionMenu.item;
     setActionMenu({ isOpen: false, item: null });
-    showConfirm("Eliminar Borrador", `¿Estás completamente seguro de eliminar el borrador de "${item.title}"? Esta acción no se puede deshacer.`, () => executeDelete(item.id), true);
+    showConfirm("Eliminar Borrador", `¿Estás seguro de eliminar "${item.title}"?`, () => executeDelete(item.id), true);
   };
 
   const executeDelete = async (deleteId: number) => {
@@ -181,13 +210,13 @@ export default function AdminDraftsPage() {
 
   const resetForm = () => {
     setEditingId(null);
+    setOriginalType("");
     setTitle(""); setRating(""); setYear(""); setImage(""); setLogo(""); setAuthor(""); setGenres(""); setDescription("");
     setVideoUrl(""); setTrailerUrl(""); setOrigin(""); setAudio("none"); setSubtitleUrl(""); setSeasonCount(0); setOriginalSeasonsData([]);
     setRefreshIdTrigger(prev => prev + 1); 
     setShowMobileForm(false);
   };
 
-  // UTILIDADES
   const formatDropboxUrl = (url: string) => {
     if (!url) return "";
     let cleanUrl = url.trim();
@@ -219,7 +248,7 @@ export default function AdminDraftsPage() {
     }
 
     let generatedSeasons = null;
-    if ((type === 'series' || type === 'anime') && seasonCount > 0) {
+    if ((type === 'serie' || type === 'anime') && seasonCount > 0) {
       generatedSeasons = seasonNames.map((name, index) => ({
         season_number: index + 1,
         name: name || `Temporada ${index + 1}`,
@@ -261,20 +290,18 @@ export default function AdminDraftsPage() {
         input[type="number"] { -moz-appearance: textfield; }
       `}} />
 
-      {/* COMPONENTES MODALES */}
-      
-      {/* Modal de Opciones */}
+      {/* MODAL DE OPCIONES */}
       {actionMenu.isOpen && actionMenu.item && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setActionMenu({isOpen: false, item: null})}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setActionMenu({isOpen: false, item: null})}>
           <div className="bg-[#151515] border border-gray-800 rounded-2xl p-6 w-full max-w-sm flex flex-col items-center shadow-2xl" onClick={e => e.stopPropagation()}>
             <h3 className="text-xl font-bold mb-2 text-center">{actionMenu.item.title}</h3>
-            <p className="text-gray-400 text-sm mb-6 text-center">¿Qué deseas hacer con este borrador?</p>
+            <p className="text-gray-400 text-sm mb-6 text-center">¿Qué deseas hacer?</p>
             <div className="w-full space-y-3">
               <button onClick={handleEditInit} className="w-full flex items-center justify-center bg-[#BB86FC] text-black font-bold py-3 rounded-xl hover:bg-white transition-colors">
-                <Edit2 className="w-5 h-5 mr-2" /> Editar Borrador
+                <Edit2 className="w-5 h-5 mr-2" /> Editar
               </button>
               <button onClick={handleDeleteRequest} className="w-full flex items-center justify-center bg-red-500/10 text-red-500 border border-red-500/30 font-bold py-3 rounded-xl hover:bg-red-500 hover:text-white transition-colors">
-                <Trash2 className="w-5 h-5 mr-2" /> Eliminar Definitivamente
+                <Trash2 className="w-5 h-5 mr-2" /> Eliminar
               </button>
               <button onClick={() => setActionMenu({isOpen: false, item: null})} className="w-full py-3 text-gray-500 font-bold hover:text-white transition-colors">
                 Cancelar
@@ -284,9 +311,9 @@ export default function AdminDraftsPage() {
         </div>
       )}
 
-      {/* Modal Global (Alertas y Confirmaciones) */}
+      {/* MODAL DE DIÁLOGO */}
       {customDialog.isOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="bg-[#151515] border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl">
             <div className="flex items-center mb-4">
               {customDialog.isDestructive ? <AlertTriangle className="w-6 h-6 text-red-500 mr-3" /> : <PenTool className="w-6 h-6 text-[#BB86FC] mr-3" />}
@@ -310,47 +337,74 @@ export default function AdminDraftsPage() {
         </div>
       )}
 
-
-      {/* ÁREA CENTRAL: GRILLA DE BORRADORES */}
+      {/* ÁREA CENTRAL: GRILLA */}
       <div className={`flex-1 flex flex-col min-w-0 overflow-hidden transition-all ${showMobileForm ? 'hidden lg:flex' : 'flex'}`}>
-        <div className="p-6 md:p-8 border-b border-gray-800/50 bg-[#151515]/80 backdrop-blur-md shrink-0">
-          <h1 className="text-2xl md:text-3xl font-bold flex items-center">
-            <PenTool className="mr-3 text-[#BB86FC]" /> 
-            Borradores
-          </h1>
-          <p className="text-gray-400 mt-2 text-sm">
-            Prepara tus títulos aquí. Cuando estén listos, actívalos desde el Catálogo.
-          </p>
+        <div className="relative z-50 p-6 md:p-8 border-b border-gray-800/50 bg-[#151515]/80 backdrop-blur-md shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-bold flex items-center">
+              <PenTool className="mr-3 text-[#BB86FC]" /> 
+              Borradores
+            </h1>
+            <p className="text-gray-400 mt-1 text-sm">
+              {filteredDrafts.length} títulos encontrados
+            </p>
+          </div>
+          
+          {/* COMBOBOX DE FILTRO PERSONALIZADO */}
+          <div className="relative" ref={filterRef}>
+            <button 
+              onClick={() => setIsFilterOpen(!isFilterOpen)}
+              className="flex items-center w-full sm:w-auto bg-[#1E1E1E] border border-gray-700 rounded-xl px-4 py-3 text-sm font-bold text-white hover:border-[#BB86FC] transition-colors"
+            >
+              <Filter className="w-4 h-4 text-[#BB86FC] mr-2" />
+              <span className="flex-1 text-left sm:mr-6">{filterOptions.find(o => o.id === filterType)?.label}</span>
+              <ChevronDown className={`w-4 h-4 text-gray-400 ml-2 transition-transform duration-300 ${isFilterOpen ? "rotate-180" : ""}`} />
+            </button>
+
+            {isFilterOpen && (
+              <div className="absolute right-0 sm:right-0 left-0 sm:left-auto top-full mt-2 w-full sm:w-56 bg-[#151515] border border-gray-800 rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2">
+                {filterOptions.map(option => (
+                  <button
+                    key={option.id}
+                    onClick={() => { setFilterType(option.id); setIsFilterOpen(false); }}
+                    className={`w-full text-left px-4 py-3 text-sm font-bold transition-colors flex items-center ${filterType === option.id ? 'bg-[#BB86FC]/10 text-[#BB86FC] border-l-2 border-[#BB86FC]' : 'text-gray-300 hover:bg-[#252525] hover:text-white border-l-2 border-transparent'}`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-6 md:p-8 relative">
+        <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-6 md:p-8 relative z-0">
           {isLoading ? (
             <div className="h-full flex items-center justify-center">
               <Loader2 className="w-12 h-12 text-[#BB86FC] animate-spin" />
             </div>
-          ) : drafts.length === 0 ? (
+          ) : filteredDrafts.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-gray-500">
               <LayoutGrid className="w-16 h-16 mb-4 opacity-50" />
-              <p>No tienes ningún borrador en este momento.</p>
+              <p>No hay borradores con este filtro.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-4 pb-20 lg:pb-0">
-              {drafts.map(item => (
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4 pb-20 lg:pb-0">
+              {filteredDrafts.map(item => (
                 <div 
                   key={item.id} 
                   onClick={() => handleCardClick(item)}
                   className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#1E1E1E] border border-gray-800 hover:border-[#BB86FC] transition-all shadow-lg cursor-pointer"
                 >
                   {item.image ? (
-                    <Image src={item.image} alt={item.title} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 640px) 50vw, 20vw" />
+                    <Image src={item.image} alt={item.title} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 640px) 33vw, 15vw" />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center text-gray-600">
                       <ImageIcon className="w-10 h-10" />
                     </div>
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent flex flex-col justify-end p-3">
-                    <span className="text-xs font-extrabold text-[#BB86FC] mb-1">[{item.id}] {item.type.toUpperCase()}</span>
-                    <h3 className="font-bold text-sm text-white line-clamp-2">{item.title}</h3>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent flex flex-col justify-end p-2 sm:p-3">
+                    <span className="text-[10px] sm:text-xs font-extrabold text-[#BB86FC] mb-0.5 sm:mb-1">[{item.id}] {item.type.toUpperCase()}</span>
+                    <h3 className="font-bold text-[11px] sm:text-sm text-white line-clamp-2 leading-tight">{item.title}</h3>
                   </div>
                   {editingId === item.id && <div className="absolute inset-0 border-4 border-[#BB86FC] rounded-xl z-20 pointer-events-none"></div>}
                 </div>
@@ -358,7 +412,6 @@ export default function AdminDraftsPage() {
             </div>
           )}
 
-          {/* BOTÓN FLOTANTE (FAB) SOLO MOVIL */}
           <button 
             onClick={() => setShowMobileForm(true)}
             className="lg:hidden fixed bottom-6 right-6 bg-[#BB86FC] text-black p-4 rounded-full shadow-[0_0_20px_rgba(187,134,252,0.4)] z-40 hover:scale-105 transition-transform"
@@ -368,11 +421,10 @@ export default function AdminDraftsPage() {
         </div>
       </div>
 
-      {/* ÁREA DERECHA: FORMULARIO*/}
+      {/* ÁREA DERECHA: FORMULARIO */}
       <div className={`w-full lg:w-[450px] xl:w-[500px] shrink-0 border-l border-gray-800 bg-[#151515] flex-col h-full overflow-hidden transition-all z-40 absolute lg:relative inset-0 lg:inset-auto ${showMobileForm ? 'flex' : 'hidden lg:flex'}`}>
         <div className={`p-4 lg:p-6 border-b border-gray-800 shrink-0 flex items-center justify-between ${editingId ? 'bg-[#BB86FC]/10' : 'bg-[#1A1A1A]'}`}>
           <div className="flex items-center">
-            {/* Botón atrás móvil */}
             <button onClick={() => { if(title!=="" && !editingId){ showConfirm("Descartar", "¿Salir sin guardar?", () => setShowMobileForm(false), true) } else { setShowMobileForm(false); resetForm(); } }} className="mr-3 lg:hidden p-2 bg-[#252525] rounded-full text-white">
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -381,7 +433,7 @@ export default function AdminDraftsPage() {
             </h2>
           </div>
           {editingId && (
-            <button onClick={handleCancelEditClick} className="p-2 bg-gray-800 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors" title="Cancelar edición">
+            <button onClick={handleCancelEditClick} className="p-2 bg-gray-800 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors">
               <X className="w-4 h-4" />
             </button>
           )}
@@ -389,13 +441,12 @@ export default function AdminDraftsPage() {
 
         <div className="flex-1 overflow-y-auto custom-scrollbar-purple p-4 lg:p-6">
           <form onSubmit={handleSubmit} className="space-y-5 pb-10 lg:pb-0">
-            {/* TIPO Y ID */}
             <div className="flex space-x-4">
               <div className="flex-1">
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2">Tipo</label>
-                <select disabled={editingId !== null} value={type} onChange={(e) => setType(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                <select value={type} onChange={(e) => setType(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm">
                   <option value="movie">Película</option>
-                  <option value="series">Serie</option>
+                  <option value="serie">Serie</option>
                   <option value="anime">Anime</option>
                 </select>
               </div>
@@ -405,7 +456,6 @@ export default function AdminDraftsPage() {
               </div>
             </div>
 
-            {/* TÍTULO */}
             <div>
               <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2">Título</label>
               <div className="relative">
@@ -414,7 +464,6 @@ export default function AdminDraftsPage() {
               </div>
             </div>
 
-            {/* RATING Y AÑO */}
             <div className="flex space-x-4">
               <div className="flex-1">
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><Star className="w-3 h-3 mr-1"/> Rating</label>
@@ -426,13 +475,11 @@ export default function AdminDraftsPage() {
               </div>
             </div>
 
-            {/* IMAGEN PORTADA */}
             <div>
               <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><ImageIcon className="w-3 h-3 mr-1"/> Portada (URL)</label>
-              <input type="text" required value={image} onChange={(e) => setImage(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="Pega el link aquí. El .png es automático." />
+              <input type="text" required value={image} onChange={(e) => setImage(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="Link aquí. El .png es automático." />
             </div>
 
-            {/* LOGO */}
             {type !== 'movie' && (
               <div>
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><ImageIcon className="w-3 h-3 mr-1"/> Logo (URL)</label>
@@ -440,50 +487,44 @@ export default function AdminDraftsPage() {
               </div>
             )}
 
-            {/* AUTOR Y ORIGEN */}
             <div className="flex space-x-4">
               <div className="flex-1">
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><User className="w-3 h-3 mr-1"/> Autor</label>
-                <input type="text" value={author} onChange={(e) => setAuthor(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="Ej: Vince Gilligan" />
+                <input type="text" value={author} onChange={(e) => setAuthor(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" />
               </div>
               <div className="flex-1">
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><MapPin className="w-3 h-3 mr-1"/> Origen</label>
-                <input type="text" value={origin} onChange={(e) => setOrigin(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="Ej: EEUU" />
+                <input type="text" value={origin} onChange={(e) => setOrigin(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" />
               </div>
             </div>
 
-            {/* GÉNEROS */}
             <div>
               <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><Tag className="w-3 h-3 mr-1"/> Géneros</label>
-              <input type="text" value={genres} onChange={(e) => setGenres(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder='["Drama","Thriller"] o Drama, Thriller' />
+              <input type="text" value={genres} onChange={(e) => setGenres(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder='["Drama","Thriller"]' />
             </div>
 
-            {/* DESCRIPCIÓN */}
             <div>
               <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2">Descripción / Sinopsis</label>
-              <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm custom-scrollbar-purple resize-none" placeholder="Escribe la sinopsis aquí..." />
+              <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm custom-scrollbar-purple resize-none" />
             </div>
 
-            {/* LINKS DE VIDEO */}
             {type === 'movie' && (
               <div>
                 <label className="text-xs text-[#BB86FC] uppercase font-bold tracking-widest block mb-2 flex items-center"><Film className="w-3 h-3 mr-1"/> Video URL (Película)</label>
-                <input type="text" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="https://..." />
+                <input type="text" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" />
               </div>
             )}
 
-            {/* TRAILER */}
             <div>
               <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><Tv className="w-3 h-3 mr-1"/> Trailer URL</label>
-              <input type="text" value={trailerUrl} onChange={(e) => setTrailerUrl(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="Link Dropbox. El raw=1 es automático." />
+              <input type="text" value={trailerUrl} onChange={(e) => setTrailerUrl(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" placeholder="El raw=1 es automático." />
             </div>
 
-            {/* IDIOMA Y SUBTÍTULOS */}
             <div className="flex space-x-4">
               <div className="flex-1">
                 <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-2 flex items-center"><Volume2 className="w-3 h-3 mr-1"/> Audio</label>
                 <select value={audio} onChange={(e) => setAudio(e.target.value)} className="w-full bg-[#1E1E1E] p-3 rounded-xl border border-gray-700 outline-none focus:border-[#BB86FC] text-sm">
-                  <option value="none">Por defecto (No mostrar)</option>
+                  <option value="none">Por defecto</option>
                   <option value="Doblado">Doblado</option>
                   <option value="Subtitulado">Subtitulado</option>
                 </select>
@@ -494,10 +535,9 @@ export default function AdminDraftsPage() {
               </div>
             </div>
 
-            {/* TEMPORADAS */}
             {type !== 'movie' && (
               <div className="p-4 bg-[#1A1A1A] rounded-xl border border-gray-800">
-                <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-3">Crear Temporadas</label>
+                <label className="text-xs text-gray-500 uppercase font-bold tracking-widest block mb-3">Configurar Temporadas</label>
                 <div className="flex items-center mb-4">
                   <span className="text-sm text-gray-400 mr-3">Cantidad:</span>
                   <input type="number" min="0" value={seasonCount} onChange={(e) => setSeasonCount(Number(e.target.value))} className="w-20 bg-[#1E1E1E] p-2 rounded-lg border border-gray-700 outline-none text-center text-sm" />
@@ -513,7 +553,7 @@ export default function AdminDraftsPage() {
                           value={name} 
                           onChange={(e) => updateSeasonName(idx, e.target.value)} 
                           className="flex-1 bg-[#1E1E1E] p-2.5 rounded-lg border border-gray-700 outline-none focus:border-[#BB86FC] text-sm" 
-                          placeholder={`Ej: Temporada ${idx + 1} o Arco de Wano`} 
+                          placeholder={`Nombre Temporada ${idx + 1}`} 
                         />
                       </div>
                     ))}
@@ -523,14 +563,14 @@ export default function AdminDraftsPage() {
             )}
 
             <div className="flex flex-col gap-3 mt-6">
-              <button disabled={isSaving} className="w-full bg-[#BB86FC] text-black font-extrabold py-4 rounded-xl flex items-center justify-center hover:bg-white hover:scale-[1.02] transition-all shadow-lg disabled:opacity-50 disabled:hover:scale-100">
+              <button disabled={isSaving} className="w-full bg-[#BB86FC] text-black font-extrabold py-4 rounded-xl flex items-center justify-center hover:bg-white hover:scale-[1.02] transition-all shadow-lg disabled:opacity-50">
                 {isSaving ? <Loader2 className="animate-spin w-5 h-5" /> : (
                   editingId ? <><Save className="mr-2 w-5 h-5" /> Guardar Cambios</> : <><Plus className="mr-2 w-5 h-5" /> Guardar Nuevo Borrador</>
                 )}
               </button>
               
               {editingId && (
-                <button type="button" onClick={handleCancelEditClick} disabled={isSaving} className="w-full bg-transparent text-gray-500 font-bold py-3 rounded-xl hover:text-white transition-colors text-sm disabled:opacity-50">
+                <button type="button" onClick={handleCancelEditClick} disabled={isSaving} className="w-full bg-transparent text-gray-500 font-bold py-3 rounded-xl hover:text-white transition-colors text-sm">
                   Cancelar Edición
                 </button>
               )}
