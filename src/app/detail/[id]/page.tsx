@@ -1336,7 +1336,7 @@ export default function DetailScreen() {
         </header>
 
         {isSearchOpen && searchQuery.trim() !== "" && (
-          <div className="absolute top-20 right-6 md:right-10 w-72 md:w-96 bg-[#151515] border border-gray-800 rounded-xl shadow-2xl overflow-hidden z-50 max-h-[60vh] overflow-y-auto custom-scrollbar-purple flex flex-col pointer-events-auto">
+          <div className="absolute top-20 right-6 md:right-10 w-72 md:w-96 bg-[#151515] border border-gray-800 rounded-xl shadow-2xl overflow-hidden z-[100] max-h-[60vh] overflow-y-auto custom-scrollbar-purple flex flex-col pointer-events-auto">
             {searchResults.length > 0 ? (
               searchResults.map(result => (
                 <button 
