@@ -17,6 +17,7 @@ interface LinkItem {
   seriesType: string;
 }
 
+// Interfaz para agrupar por título en la vista de lista
 interface CatalogGroup {
   id: number;
   title: string;
@@ -56,7 +57,7 @@ export default function AdminCheckerScreen() {
 
       const extractedLinks: LinkItem[] = [];
 
-      // RASTREO VIEJO Películas y JSON
+      // RASTREO VIEJO (Películas y JSON)
       catalogData.forEach((item: any) => {
         if (item.is_active === false) return;
         const normalizedType = (item.type === 'movie' || item.type === 'pelicula') ? 'movie' : item.type.toLowerCase();
@@ -150,7 +151,7 @@ export default function AdminCheckerScreen() {
       if (!groups[link.catalogId]) {
         groups[link.catalogId] = {
           id: link.catalogId,
-          title: link.title.split(' - ')[0],
+          title: link.title.split(' - ')[0], 
           type: link.seriesType,
           totalLinks: 0,
           okLinks: 0,
@@ -168,7 +169,7 @@ export default function AdminCheckerScreen() {
     return Object.values(groups).sort((a, b) => a.title.localeCompare(b.title));
   };
 
-  // ESCANEO
+  // ESCANEO (General o Específico según si hay un selectedCatalogId)
   useEffect(() => {
     async function processNext() {
       if (!isScanning) return;
@@ -209,7 +210,7 @@ export default function AdminCheckerScreen() {
     setCurrentIndex(0);
     setIsScanning(true);
     
-    // Limpiar estados solo de los enlaces que se van a escanear
+    // Limpiar estados
     setAllLinks(prev => prev.map(l => {
       if (selectedCatalogId && l.catalogId !== selectedCatalogId) return l;
       return { ...l, status: null };
@@ -260,36 +261,83 @@ export default function AdminCheckerScreen() {
       <div className="flex-1 bg-[#151515] border border-gray-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
         <div className="bg-[#1E1E1E] border-b border-gray-800 shrink-0 px-4 py-3 text-gray-400 font-medium text-xs md:text-sm flex justify-between">
           <span>Títulos ({groups.length})</span>
-          <span>Estadísticas de Enlaces</span>
+          <span>Estadísticas / Estado</span>
         </div>
         
         <div className="flex-1 overflow-y-auto custom-scrollbar-purple">
-          {groups.map(group => (
-            <button 
-              key={group.id} 
-              onClick={() => setSelectedCatalogId(group.id)}
-              className="w-full grid grid-cols-12 px-4 py-4 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center text-left group"
-            >
-              <div className="col-span-8 md:col-span-7 flex flex-col">
-                <span className="text-white font-bold text-sm md:text-base group-hover:text-[#BB86FC] transition-colors truncate">
-                  {group.title} <span className="text-xs text-gray-500 font-normal ml-2 capitalize">({group.type})</span>
-                </span>
-                <span className="text-gray-500 text-xs mt-1">ID: {group.id} • {group.totalLinks} enlaces en total</span>
-              </div>
-              
-              <div className="col-span-3 md:col-span-4 flex items-center justify-end md:justify-start gap-3 md:gap-6 text-xs md:text-sm">
-                <div className="hidden md:flex items-center text-green-500" title="Enlaces OK"><Check className="w-4 h-4 mr-1"/> {group.okLinks}</div>
-                <div className="hidden md:flex items-center text-red-500" title="Enlaces Rotos"><X className="w-4 h-4 mr-1"/> {group.errorLinks}</div>
-                <div className="flex items-center text-gray-500 bg-gray-800/50 px-2 py-1 rounded-md" title="Pendientes">
-                  {group.pendingLinks > 0 ? `${group.pendingLinks} Pendientes` : 'Analizado'}
+          {groups.map(group => {
+            // Lógica directa si es una película
+            if (group.type === 'movie') {
+              const realIndex = allLinks.findIndex(l => l.catalogId === group.id);
+              const link = allLinks[realIndex];
+
+              return (
+                <div 
+                  key={`movie-${group.id}`} 
+                  className={`w-full grid grid-cols-12 px-4 py-4 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center text-left ${currentIndex === realIndex && isScanning && !selectedCatalogId ? 'bg-[#BB86FC]/5' : ''}`}
+                >
+                  <div className="col-span-7 md:col-span-7 flex flex-col pr-2">
+                    <span className="text-white font-bold text-sm md:text-base truncate">
+                      {group.title} <span className="text-xs text-gray-500 font-normal ml-2 capitalize">({group.type})</span>
+                    </span>
+                    <span className="text-gray-500 text-xs mt-1 truncate" title={link?.url}>ID: {group.id} • {link?.url}</span>
+                  </div>
+                  
+                  <div className="col-span-5 md:col-span-5 flex items-center justify-end gap-2 md:gap-4 font-bold text-xs md:text-sm">
+                    {link ? getStatusUI(link.status) : <span className="text-gray-500">-</span>}
+                    
+                    {link && (
+                      <div className="flex items-center space-x-1 ml-2">
+                        <a 
+                          href={link.url} target="_blank" rel="noopener noreferrer"
+                          className="p-1.5 rounded-md transition-colors text-gray-500 hover:text-white hover:bg-white/10"
+                          title="Probar enlace manualmente"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                        <button 
+                          onClick={() => scanSingleLink(realIndex)}
+                          disabled={isScanning || link.status === 'SCANNING'}
+                          className={`p-1.5 rounded-md transition-colors ${isScanning || link.status === 'SCANNING' ? 'opacity-30 cursor-not-allowed' : 'text-gray-500 hover:text-[#BB86FC] hover:bg-[#BB86FC]/10'}`}
+                          title="Reanalizar este enlace"
+                        >
+                          <RefreshCw className={`w-4 h-4 ${link.status === 'SCANNING' ? 'animate-spin text-[#BB86FC]' : ''}`} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-              
-              <div className="col-span-1 flex justify-end text-gray-600 group-hover:text-white transition-colors">
-                <ChevronRight className="w-5 h-5" />
-              </div>
-            </button>
-          ))}
+              );
+            }
+
+            // Lógica agrupada para Series y Animes
+            return (
+              <button 
+                key={`group-${group.id}`} 
+                onClick={() => setSelectedCatalogId(group.id)}
+                className="w-full grid grid-cols-12 px-4 py-4 border-b border-gray-800/50 hover:bg-[#1E1E1E] transition-colors items-center text-left group"
+              >
+                <div className="col-span-8 md:col-span-7 flex flex-col">
+                  <span className="text-white font-bold text-sm md:text-base group-hover:text-[#BB86FC] transition-colors truncate">
+                    {group.title} <span className="text-xs text-gray-500 font-normal ml-2 capitalize">({group.type})</span>
+                  </span>
+                  <span className="text-gray-500 text-xs mt-1">ID: {group.id} • {group.totalLinks} enlaces en total</span>
+                </div>
+                
+                <div className="col-span-3 md:col-span-4 flex items-center justify-end md:justify-start gap-3 md:gap-6 text-xs md:text-sm">
+                  <div className="hidden md:flex items-center text-green-500" title="Enlaces OK"><Check className="w-4 h-4 mr-1"/> {group.okLinks}</div>
+                  <div className="hidden md:flex items-center text-red-500" title="Enlaces Rotos"><X className="w-4 h-4 mr-1"/> {group.errorLinks}</div>
+                  <div className="flex items-center text-gray-500 bg-gray-800/50 px-2 py-1 rounded-md" title="Pendientes">
+                    {group.pendingLinks > 0 ? `${group.pendingLinks} Pendientes` : 'Analizado'}
+                  </div>
+                </div>
+                
+                <div className="col-span-1 flex justify-end text-gray-600 group-hover:text-white transition-colors">
+                  <ChevronRight className="w-5 h-5" />
+                </div>
+              </button>
+            );
+          })}
           {groups.length === 0 && (
             <div className="text-center text-gray-500 py-10 text-sm">No hay contenido en esta categoría.</div>
           )}
@@ -298,7 +346,7 @@ export default function AdminCheckerScreen() {
     );
   };
 
-  // VISTA 2: Radar de Enlaces de un Catálogo
+  // VISTA 2: Radar de Enlaces de un Catálogo específico
   const renderDetailList = () => {
     const contextTitle = currentFilteredLinks.length > 0 ? currentFilteredLinks[0].title.split(' - ')[0] : 'Desconocido';
     
@@ -393,7 +441,7 @@ export default function AdminCheckerScreen() {
           </div>
         </div>
 
-        {/* Pestañas de Filtrado*/}
+        {/* Pestañas de Filtrado */}
         {!selectedCatalogId && (
           <div className="flex space-x-2 mt-2 overflow-x-auto custom-scrollbar-purple pb-2">
             {[
@@ -414,7 +462,7 @@ export default function AdminCheckerScreen() {
         )}
       </div>
 
-      {/* Tarjetas de estadísticas*/}
+      {/* Tarjetas de estadísticas */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6 shrink-0">
         <div className="bg-[#151515] p-3 md:p-4 rounded-xl border border-gray-800">
           <div className="text-gray-400 text-xs md:text-sm">Analizados</div>
@@ -434,7 +482,7 @@ export default function AdminCheckerScreen() {
         </div>
       </div>
 
-      {/* Renderizado Condicional: Lista Agrupada vs Detalle de Enlaces */}
+      {/* Lista Agrupada vs Detalle de Enlaces */}
       {selectedCatalogId ? renderDetailList() : renderCatalogList()}
       
     </div>
