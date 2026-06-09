@@ -1366,7 +1366,7 @@ export default function DetailScreen() {
               <div className="w-full h-[60%] lg:w-1/2 lg:h-full flex flex-col overflow-y-auto pr-2 md:pr-8 pl-5 md:pl-12 pt-6 lg:pt-16 pb-6 lg:pb-12 custom-scrollbar-purple border-b lg:border-b-0 lg:border-r border-gray-800/50 shrink-0">
                 
                 <div className="flex flex-row items-center justify-between gap-4 mb-4 md:mb-6 w-full shrink-0">
-                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold leading-tight tracking-tight line-clamp-2">{item.title}</h1>
+                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold leading-tight tracking-tight line-clamp-3">{item.title}</h1>
                   {item.logo && (
                     <div className="relative h-16 sm:h-20 md:h-28 w-32 sm:w-40 md:w-56 shrink-0">
                       <Image src={item.logo} alt="Logo" fill className="object-contain object-right" sizes="(max-width: 640px) 120px, 240px" />
