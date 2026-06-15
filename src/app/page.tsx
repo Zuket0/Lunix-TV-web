@@ -155,11 +155,12 @@ function CategoryRow({ title, items, isPriority = false, isRecent = false }: { t
           {items.map((item, index) => {
             const itemDate = item.created_at ? new Date(item.created_at) : new Date(0);
             const isActuallyRecent = itemDate >= limitDate7Days;
-            const showRecentBadge = isRecent || isActuallyRecent;
+            
+            const showRecentBadge = isActuallyRecent; 
             const showNewEpsBadge = !showRecentBadge && item.hasNewEpisodes;
 
             return (
-              <Link 
+              <Link
                 href={`/detail/${item.id}`} 
                 key={item.id} 
                 id={`lunix-item-${item.id}`}
@@ -408,12 +409,13 @@ export default function Home() {
     }
 
     return listToFilter.filter(item => {
-      if (!item.created_at) return false;
-      const itemDate = new Date(item.created_at);
-      return itemDate >= limitDate;
+      const itemDate = item.created_at ? new Date(item.created_at) : new Date(0);
+      const isRecentlyAdded = itemDate >= limitDate;
+      return isRecentlyAdded || item.hasNewEpisodes;
     }).sort((a, b) => {
-      // @ts-ignore
-      return new Date(b.created_at) - new Date(a.created_at); 
+      const dateA = a.hasNewEpisodes ? new Date().getTime() : (a.created_at ? new Date(a.created_at).getTime() : 0);
+      const dateB = b.hasNewEpisodes ? new Date().getTime() : (b.created_at ? new Date(b.created_at).getTime() : 0);
+      return dateB - dateA; 
     });
   }, [allItems, selectedCategory]);
 
