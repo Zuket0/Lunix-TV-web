@@ -28,6 +28,7 @@ interface CatalogItem {
   videoUrl?: string;
   seasons?: any[]; 
   created_at?: string; 
+  hasNewEpisodes?: boolean; 
 }
 
 const CATEGORIES = [
@@ -115,6 +116,9 @@ function CategoryRow({ title, items, isPriority = false, isRecent = false }: { t
     handleScroll();
   }, [items]);
 
+  const limitDate7Days = new Date();
+  limitDate7Days.setDate(limitDate7Days.getDate() - 7);
+
   return (
     <div className="flex flex-col relative group/row mb-6">
       <h2 className="text-xl md:text-2xl font-bold text-white flex items-center px-6 md:px-12 z-10 relative">
@@ -148,46 +152,57 @@ function CategoryRow({ title, items, isPriority = false, isRecent = false }: { t
           onScroll={handleScroll}
           className="flex space-x-3 md:space-x-6 overflow-x-auto hide-scroll py-6 md:py-8 px-6 md:px-12"
         >
-          {items.map((item, index) => (
-            <Link 
-              href={`/detail/${item.id}`} 
-              key={item.id} 
-              id={`lunix-item-${item.id}`}
-              onClick={() => sessionStorage.setItem('lunix_return_focus', item.id.toString())}
-              className="group shrink-0 relative block z-0 hover:z-20 rounded-xl transition-all duration-500"
-            >
-              <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
-                
-                {isRecent && (
-                  <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
-                    + Recién añadido
-                  </div>
-                )}
+          {items.map((item, index) => {
+            const itemDate = item.created_at ? new Date(item.created_at) : new Date(0);
+            const isActuallyRecent = itemDate >= limitDate7Days;
+            const showRecentBadge = isRecent || isActuallyRecent;
+            const showNewEpsBadge = !showRecentBadge && item.hasNewEpisodes;
 
-                {item.image ? (
-                  <Image 
-                    src={item.image} 
-                    alt={item.title} 
-                    fill 
-                    className="object-cover" 
-                    sizes="(max-width: 640px) 120px, 240px" 
-                    priority={isPriority && index < 8} 
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-500 font-bold">Lunix</div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-2 md:p-4">
-                  <p className="text-white font-bold text-xs md:text-sm line-clamp-2 leading-tight mb-1">{item.title}</p>
-                  {item.rating && (
-                    <div className="flex items-center space-x-1">
-                      <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
-                      <span className="text-white text-[10px] md:text-xs font-bold">{item.rating}</span>
+            return (
+              <Link 
+                href={`/detail/${item.id}`} 
+                key={item.id} 
+                id={`lunix-item-${item.id}`}
+                onClick={() => sessionStorage.setItem('lunix_return_focus', item.id.toString())}
+                className="group shrink-0 relative block z-0 hover:z-20 rounded-xl transition-all duration-500"
+              >
+                <div className="w-[120px] sm:w-[150px] md:w-[200px] xl:w-[240px] aspect-[2/3] bg-[#1A1A1A] rounded-xl overflow-hidden relative shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-[#BB86FC] group-hover:shadow-[0_0_25px_rgba(187,134,252,0.6)]">
+                  
+                  {showRecentBadge ? (
+                    <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                      + Recién añadido
                     </div>
+                  ) : showNewEpsBadge ? (
+                    <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                      + Nuevos episodios
+                    </div>
+                  ) : null}
+
+                  {item.image ? (
+                    <Image 
+                      src={item.image} 
+                      alt={item.title} 
+                      fill 
+                      className="object-cover" 
+                      sizes="(max-width: 640px) 120px, 240px" 
+                      priority={isPriority && index < 8} 
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-gray-500 font-bold">Lunix</div>
                   )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-2 md:p-4">
+                    <p className="text-white font-bold text-xs md:text-sm line-clamp-2 leading-tight mb-1">{item.title}</p>
+                    {item.rating && (
+                      <div className="flex items-center space-x-1">
+                        <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
+                        <span className="text-white text-[10px] md:text-xs font-bold">{item.rating}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -461,8 +476,13 @@ export default function Home() {
           .order('season_number', { ascending: true })
           .order('episode_number', { ascending: true });
 
+        const limitDate5Days = new Date();
+        limitDate5Days.setDate(limitDate5Days.getDate() - 5);
+
         if (catalogData && episodesData) {
           catalogData.forEach((item) => {
+            let hasNewEpisodes = false;
+
             if (item.type.toLowerCase() !== 'movie' && item.type.toLowerCase() !== 'pelicula') {
               const itemEpisodes = episodesData.filter(ep => ep.catalog_id === item.id);
               
@@ -470,6 +490,14 @@ export default function Home() {
                 let mergedSeasons = item.seasons ? [...item.seasons] : [];
                 
                 itemEpisodes.forEach(ep => {
+                  // Evaluar si es un episodio nuevo
+                  if (ep.created_at) {
+                    const epDate = new Date(ep.created_at);
+                    if (epDate >= limitDate5Days) {
+                      hasNewEpisodes = true;
+                    }
+                  }
+
                   const targetName = ep.season_name || `Temporada ${ep.season_number}`;
                   let existingSeason = mergedSeasons.find(s => s.name === targetName);
                   
@@ -488,6 +516,8 @@ export default function Home() {
                 item.seasons = mergedSeasons;
               }
             }
+            // Guardar la propiedad temporal en el item
+            item.hasNewEpisodes = hasNewEpisodes;
           });
         }
         
@@ -575,6 +605,9 @@ export default function Home() {
   const searchResults = allItems.filter(catalogItem => 
     catalogItem.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const limitDate7DaysForGrids = new Date();
+  limitDate7DaysForGrids.setDate(limitDate7DaysForGrids.getDate() - 7);
 
   if (showSplash) {
     return (
@@ -701,7 +734,7 @@ export default function Home() {
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#0F0F0F]">
         
-        {/* ================= HEADER DEL HOME ================= */}
+        {/* === HEADER DEL HOME ===*/}
         <header className="absolute top-0 w-full p-6 md:px-12 z-50 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
           
           <div 
@@ -761,6 +794,7 @@ export default function Home() {
                       src={characters.find(c => Number(c.id) === Number(characterId))!.img!} 
                       alt="Avatar" 
                       fill 
+                      priority
                       className="object-contain drop-shadow-md z-10 pt-0.5 scale-[1.2]" 
                       sizes="48px" 
                     />
@@ -827,31 +861,47 @@ export default function Home() {
             </h1>
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
               {searchResults.length > 0 ? (
-                searchResults.map((item) => (
-                  <Link 
-                    href={`/detail/${item.id}`} 
-                    key={item.id} 
-                    id={`lunix-item-${item.id}`}
-                    onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
-                    className="group rounded-2xl transition-all duration-500"
-                  >
-                    <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
-                      <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
-                        {item.image ? (
-                          <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 50vw, 25vw" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-gray-500 text-xs">Sin Imagen</div>
-                        )}
+                searchResults.map((item) => {
+                  const itemDate = item.created_at ? new Date(item.created_at) : new Date(0);
+                  const isActuallyRecent = itemDate >= limitDate7DaysForGrids;
+                  const showNewEpsBadge = !isActuallyRecent && item.hasNewEpisodes;
+
+                  return (
+                    <Link 
+                      href={`/detail/${item.id}`} 
+                      key={item.id} 
+                      id={`lunix-item-${item.id}`}
+                      onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
+                      className="group rounded-2xl transition-all duration-500"
+                    >
+                      <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
+                        <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
+                          {isActuallyRecent ? (
+                            <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                              + Recién añadido
+                            </div>
+                          ) : showNewEpsBadge ? (
+                            <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                              + Nuevos episodios
+                            </div>
+                          ) : null}
+
+                          {item.image ? (
+                            <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 50vw, 25vw" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-gray-500 text-xs">Sin Imagen</div>
+                          )}
+                        </div>
+                        <div className="p-3 flex-1 flex flex-col justify-center">
+                          <h3 className="text-white text-sm md:text-base font-semibold truncate group-hover:text-[#BB86FC] transition-colors duration-200">
+                            {item.title}
+                          </h3>
+                          <span className="text-gray-400 text-[10px] sm:text-xs mt-1 capitalize">{item.type === 'movie' ? 'Película' : item.type} • {item.year}</span>
+                        </div>
                       </div>
-                      <div className="p-3 flex-1 flex flex-col justify-center">
-                        <h3 className="text-white text-sm md:text-base font-semibold truncate group-hover:text-[#BB86FC] transition-colors duration-200">
-                          {item.title}
-                        </h3>
-                        <span className="text-gray-400 text-[10px] sm:text-xs mt-1 capitalize">{item.type === 'movie' ? 'Película' : item.type} • {item.year}</span>
-                      </div>
-                    </div>
-                  </Link>
-                ))
+                    </Link>
+                  );
+                })
               ) : (
                 <div className="col-span-full flex flex-col items-center justify-center py-20 text-gray-500">
                   <Search className="w-16 h-16 md:w-20 md:h-20 mb-4 text-gray-700" />
@@ -1045,30 +1095,46 @@ export default function Home() {
                   Mi Lista
                 </h1>
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-6 md:gap-8">
-                  {currentCatalogList.map((item) => (
-                    <Link 
-                      href={`/detail/${item.id}`} 
-                      key={item.id} 
-                      id={`lunix-item-${item.id}`}
-                      onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
-                      className="group rounded-2xl transition-all duration-500"
-                    >
-                      <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
-                        <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
-                          {item.image ? (
-                            <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 50vw, 25vw" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-gray-500 text-xs">Sin Imagen</div>
-                          )}
+                  {currentCatalogList.map((item) => {
+                    const itemDate = item.created_at ? new Date(item.created_at) : new Date(0);
+                    const isActuallyRecent = itemDate >= limitDate7DaysForGrids;
+                    const showNewEpsBadge = !isActuallyRecent && item.hasNewEpisodes;
+
+                    return (
+                      <Link 
+                        href={`/detail/${item.id}`} 
+                        key={item.id} 
+                        id={`lunix-item-${item.id}`}
+                        onClick={() => sessionStorage.setItem("lunix_return_focus", item.id.toString())}
+                        className="group rounded-2xl transition-all duration-500"
+                      >
+                        <div className="bg-[#1E1E1E] rounded-2xl overflow-hidden border border-transparent hover:border-[#BB86FC] hover:scale-105 transition-all duration-300 shadow-lg flex flex-col h-full">
+                          <div className="relative aspect-[2/3] w-full bg-gray-800 shrink-0">
+                            {isActuallyRecent ? (
+                              <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                                + Recién añadido
+                              </div>
+                            ) : showNewEpsBadge ? (
+                              <div className="absolute top-2 right-0 bg-[#BB86FC] text-black text-[9px] md:text-[10px] font-extrabold px-1.5 md:px-2 py-[2px] uppercase shadow-lg z-10 rounded-l-sm tracking-wider">
+                                + Nuevos episodios
+                              </div>
+                            ) : null}
+                            
+                            {item.image ? (
+                              <Image src={item.image} alt={item.title} fill className="object-cover" sizes="(max-width: 640px) 50vw, 25vw" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-gray-500 text-xs">Sin Imagen</div>
+                            )}
+                          </div>
+                          <div className="p-3 flex-1 flex flex-col justify-center">
+                            <h3 className="text-white text-sm md:text-base font-semibold truncate group-hover:text-[#BB86FC] transition-colors duration-200">
+                              {item.title}
+                            </h3>
+                          </div>
                         </div>
-                        <div className="p-3 flex-1 flex flex-col justify-center">
-                          <h3 className="text-white text-sm md:text-base font-semibold truncate group-hover:text-[#BB86FC] transition-colors duration-200">
-                            {item.title}
-                          </h3>
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
             )}

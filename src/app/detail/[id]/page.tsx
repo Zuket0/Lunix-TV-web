@@ -8,7 +8,7 @@ import { DICTIONARY, AVATARS} from "@/lib/constants";
 import { useCharacters } from "@/hooks/useCharacters";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
-  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles
+  Pause, RotateCcw, RotateCw, Maximize, Volume2, VolumeX, SkipForward, X, MenuIcon, Settings, Star, Eye, ChevronRight, ChevronLeft, Subtitles, PictureInPicture
 } from "lucide-react";
 
 interface Episode {
@@ -400,6 +400,21 @@ function LunixPlayer({
     }
   };
 
+  // Toggle Picture in Picture (PiP)
+  const togglePiP = async () => {
+    if (!videoRef.current) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled) {
+        await videoRef.current.requestPictureInPicture();
+      }
+      setIsSettingsMenuOpen(false); // Cierra el menú al activar
+    } catch (error) {
+      console.error("Error al intentar activar Picture-in-Picture:", error);
+    }
+  };
+
   const progressPercentage = duration > 0 ? (currentTime / duration) * 100 : 0;
   const volumePercentage = isMuted ? 0 : volume * 100;
 
@@ -417,7 +432,7 @@ function LunixPlayer({
           color: white; 
           font-family: 'Inter', sans-serif;
           font-size: 1.5rem; 
-          font-weight: 800;
+          fontWeight: 800;
           line-height: 1.2;
           
           text-shadow: 
@@ -448,6 +463,7 @@ function LunixPlayer({
           src={processVideoUrl(episode.videoUrl)}
           className={`w-full h-full object-contain pointer-events-none transition-all duration-300 ${showUI ? "hud-visible" : "hud-hidden"}`} 
           autoPlay
+          preload="auto"
           onTimeUpdate={(e) => {
             const time = e.currentTarget.currentTime;
             setCurrentTime(time);
@@ -609,6 +625,15 @@ function LunixPlayer({
                         <span>Subtítulos</span>
                         <div className="flex items-center text-xs text-gray-500 whitespace-nowrap">
                           {isSubtitlesEnabled ? 'Español' : 'Desactivado'} <ChevronRight className="w-4 h-4 ml-1" />
+                        </div>
+                      </button>
+                      
+                      {/* --- VENTANA FLOTANTE --- */}
+                      <div className="h-px bg-gray-800 my-1 mx-4" />
+                      <button onClick={(e) => { e.stopPropagation(); togglePiP(); }} className="flex items-center justify-between gap-4 px-4 py-3 text-sm font-bold text-gray-300 hover:bg-[#252525] hover:text-white transition-colors text-left">
+                        <div className="flex items-center">
+                          <PictureInPicture className="w-4 h-4 mr-3 text-[#BB86FC]" />
+                          <span>Ventana Flotante</span>
                         </div>
                       </button>
                     </div>
