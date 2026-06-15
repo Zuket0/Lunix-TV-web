@@ -166,7 +166,8 @@ export default function AdminCheckerScreen() {
       else groups[link.catalogId].errorLinks++;
     });
 
-    return Object.values(groups).sort((a, b) => a.title.localeCompare(b.title));
+    // ORDEN POR ID
+    return Object.values(groups).sort((a, b) => a.id - b.id);
   };
 
   // ESCANEO (General o Específico según si hay un selectedCatalogId)
