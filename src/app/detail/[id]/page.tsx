@@ -116,16 +116,39 @@ function LunixPlayer({
   const [duration, setDuration] = useState(0);
   const [showUI, setShowUI] = useState(true);
   
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  // Leemos el volumen almacenado al iniciar
+  const [volume, setVolume] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('lunix_volume');
+      return saved !== null ? parseFloat(saved) : 1;
+    }
+    return 1;
+  });
+
+  const [isMuted, setIsMuted] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('lunix_muted');
+      return saved === 'true';
+    }
+    return false;
+  });
+
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<'main' | 'speed' | 'subtitles'>('main');
   const [isSubtitlesEnabled, setIsSubtitlesEnabled] = useState(false);
   const [localSubtitleUrl, setLocalSubtitleUrl] = useState<string | null>(null);
-  const previousVolume = useRef(1);
+  
+  // Guardar volumen anterior antes de mutear
+  const previousVolume = useRef<number>((() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('lunix_volume');
+      return saved !== null && parseFloat(saved) > 0 ? parseFloat(saved) : 1;
+    }
+    return 1;
+  })());
 
-  const [volToastData, setVolToastData] = useState({ show: false, value: 100 });
+  const [volToastData, setVolToastData] = useState({ show: false, value: Math.round(volume * 100) });
   const [skipToast, setSkipToast] = useState<{show: boolean, type: 'forward' | 'backward', text: string, accumulatedSeconds: number}>({show: false, type: 'forward', text: '', accumulatedSeconds: 0});
   
   const [autoplayNext, setAutoplayNext] = useState(true);
@@ -133,6 +156,15 @@ function LunixPlayer({
   const volTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const skipTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastSavedTime = useRef(0);
+
+  // Aplicar el volumen inicial cuando el componente se monta
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.volume = volume;
+      videoRef.current.muted = isMuted;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     async function fetchPreferences() {
@@ -319,19 +351,30 @@ function LunixPlayer({
           {
             const newVol = Math.min(1, volume + 0.05);
             setVolume(newVol);
-            if (videoRef.current) videoRef.current.volume = newVol;
-            if (isMuted && newVol > 0) setIsMuted(false);
+            setIsMuted(false);
+            if (videoRef.current) {
+              videoRef.current.volume = newVol;
+              videoRef.current.muted = false;
+            }
             triggerVolToast(newVol);
+            localStorage.setItem('lunix_volume', newVol.toString());
+            localStorage.setItem('lunix_muted', 'false');
           }
           break;
         case 'ArrowDown':
           e.preventDefault();
           {
             const newVol = Math.max(0, volume - 0.05);
+            const isNowMuted = newVol === 0;
             setVolume(newVol);
-            if (videoRef.current) videoRef.current.volume = newVol;
-            if (newVol === 0) setIsMuted(true);
+            setIsMuted(isNowMuted);
+            if (videoRef.current) {
+              videoRef.current.volume = newVol;
+              videoRef.current.muted = isNowMuted;
+            }
             triggerVolToast(newVol);
+            localStorage.setItem('lunix_volume', newVol.toString());
+            localStorage.setItem('lunix_muted', isNowMuted.toString());
           }
           break;
       }
@@ -362,14 +405,20 @@ function LunixPlayer({
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVolume = parseFloat(e.target.value);
+    const isNowMuted = newVolume === 0;
+    
     setVolume(newVolume);
-    setIsMuted(newVolume === 0);
+    setIsMuted(isNowMuted);
+    
     if (newVolume > 0) previousVolume.current = newVolume;
     
     if (videoRef.current) {
       videoRef.current.volume = newVolume;
-      videoRef.current.muted = newVolume === 0;
+      videoRef.current.muted = isNowMuted;
     }
+
+    localStorage.setItem('lunix_volume', newVolume.toString());
+    localStorage.setItem('lunix_muted', isNowMuted.toString());
   };
 
   const toggleMute = () => {
@@ -378,10 +427,14 @@ function LunixPlayer({
     if (isMuted) {
       setIsMuted(false);
       const newVol = previousVolume.current === 0 ? 0.5 : previousVolume.current;
+      
       setVolume(newVol);
       videoRef.current.muted = false;
       videoRef.current.volume = newVol;
       triggerVolToast(newVol);
+
+      localStorage.setItem('lunix_volume', newVol.toString());
+      localStorage.setItem('lunix_muted', 'false');
     } else {
       previousVolume.current = volume;
       setIsMuted(true);
@@ -389,6 +442,9 @@ function LunixPlayer({
       videoRef.current.muted = true;
       videoRef.current.volume = 0;
       triggerVolToast(0);
+
+      localStorage.setItem('lunix_volume', '0');
+      localStorage.setItem('lunix_muted', 'true');
     }
   };
 
@@ -432,7 +488,7 @@ function LunixPlayer({
           color: white; 
           font-family: 'Inter', sans-serif;
           font-size: 1.5rem; 
-          fontWeight: 800;
+          font-weight: 800;
           line-height: 1.2;
           
           text-shadow: 
