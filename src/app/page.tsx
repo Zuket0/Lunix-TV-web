@@ -57,42 +57,61 @@ const processVideoUrl = (url?: string) => {
 // ============================================================================
 // Video Banner
 // ============================================================================
-function HeroMedia({ image, title, trailer, isMuted }: {
-  image: string;
-  title: string;
-  trailer?: string;
-  isMuted: boolean;
-}) {
-  const [posterReady, setPosterReady] = useState(false);
-  const [loadTrailer, setLoadTrailer] = useState(false);
+function HeroTrailer({ src, isMuted }: { src: string; isMuted: boolean }) {
   const [isPlaying, setIsPlaying] = useState(false);
 
+  return (
+    <video
+      src={processVideoUrl(src)}
+      autoPlay
+      muted={isMuted}
+      loop
+      playsInline
+      onPlaying={() => setIsPlaying(true)}
+      onError={() => setIsPlaying(false)}
+      className={`absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-500 ${isPlaying ? "opacity-100" : "opacity-0"}`}
+      onLoadedMetadata={event => {
+        if (event.currentTarget.duration > 5) event.currentTarget.currentTime = 5;
+      }}
+    />
+  );
+}
+
+function HeroMedia({ items, activeIndex, isMuted }: {
+  items: CatalogItem[];
+  activeIndex: number;
+  isMuted: boolean;
+}) {
+  const active = items[activeIndex];
+  const [readyPosters, setReadyPosters] = useState<Record<number, boolean>>({});
+  const [lastPosterId, setLastPosterId] = useState<number>();
+  const posterReady = !!active && readyPosters[active.id] === true;
+  const visiblePosterId = posterReady ? active.id : lastPosterId;
+  const trailer = active?.trailerUrl;
+  const canLoadTrailer = !!active && (!active.image || readyPosters[active.id] !== undefined);
+
   useEffect(() => {
-    if (!posterReady || !trailer) return;
-    const timeout = window.setTimeout(() => setLoadTrailer(true), 1200);
-    return () => window.clearTimeout(timeout);
-  }, [posterReady, trailer]);
+    if (posterReady) setLastPosterId(active.id);
+  }, [active, posterReady]);
 
   return (
     <>
-      {image && (
-        <Image src={image} alt={title} fill className="object-cover object-top" priority sizes="100vw"
-          onLoad={() => setPosterReady(true)} onError={() => setPosterReady(true)} />
-      )}
-      {trailer && (loadTrailer || !image) && (
-        <video
-          src={processVideoUrl(trailer)}
-          autoPlay
-          muted={isMuted}
-          loop
-          playsInline
-          onPlaying={() => setIsPlaying(true)}
-          onError={() => setIsPlaying(false)}
-          className={`absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-500 ${isPlaying ? "opacity-100" : "opacity-0"}`}
-          onLoadedMetadata={event => {
-            if (event.currentTarget.duration > 5) event.currentTarget.currentTime = 5;
-          }}
+      {items.map((item, index) => item.image && (
+        <Image
+          key={item.id}
+          src={item.image}
+          alt={item.id === visiblePosterId ? item.title : ""}
+          fill
+          loading="eager"
+          fetchPriority={index === activeIndex ? "high" : "low"}
+          sizes="100vw"
+          onLoad={() => setReadyPosters(previous => ({ ...previous, [item.id]: true }))}
+          onError={() => setReadyPosters(previous => ({ ...previous, [item.id]: false }))}
+          className={`object-cover object-top transition-opacity duration-500 ${item.id === visiblePosterId ? "opacity-100" : "opacity-0"}`}
         />
+      ))}
+      {trailer && canLoadTrailer && (
+        <HeroTrailer key={active.id} src={trailer} isMuted={isMuted} />
       )}
     </>
   );
@@ -617,9 +636,8 @@ export default function Home() {
   const limitDate7DaysForGrids = new Date();
   limitDate7DaysForGrids.setDate(limitDate7DaysForGrids.getDate() - 7);
 
-  if (showSplash) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-[#0F0F0F] text-white flex-col font-sans overflow-hidden">
+  const splash = showSplash && (
+      <div className="fixed inset-0 z-[100] flex h-screen w-full items-center justify-center bg-[#0F0F0F] text-white flex-col font-sans overflow-hidden">
         <style dangerouslySetInnerHTML={{__html: `
           @keyframes slideRight {
             0% { transform: translateX(-80px); opacity: 0; }
@@ -650,11 +668,12 @@ export default function Home() {
           Versión Web
         </span>
       </div>
-    );
-  }
+  );
 
   return (
-    <div className="flex h-screen bg-[#0F0F0F] text-white overflow-hidden font-sans relative">
+    <>
+    {splash}
+    <div inert={showSplash} className="flex h-screen bg-[#0F0F0F] text-white overflow-hidden font-sans relative">
       
       <style dangerouslySetInnerHTML={{__html: `
         .custom-scrollbar-purple::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -933,10 +952,9 @@ export default function Home() {
                     {heroItems[heroIndex] && (
                       <div className="absolute inset-0 z-10">
                         <HeroMedia
-                          key={heroItems[heroIndex].id}
-                          image={heroItems[heroIndex].image}
-                          title={heroItems[heroIndex].title}
-                          trailer={heroItems[heroIndex].trailerUrl}
+                          key={selectedCategory}
+                          items={heroItems}
+                          activeIndex={heroIndex}
                           isMuted={isHeroMuted}
                         />
                         <div className="absolute inset-0 bg-gradient-to-r from-[#0F0F0F] via-[#0F0F0F]/40 to-transparent" />
@@ -1137,5 +1155,6 @@ export default function Home() {
         )}
       </main>
     </div>
+    </>
   );
 }
