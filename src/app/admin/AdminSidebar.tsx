@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Library, ArrowLeft, LayoutDashboard, Menu, X, Clock, Users, PenTool } from "lucide-react";
+import { Activity, Library, ArrowLeft, LayoutDashboard, Menu, X, Clock, Users, PenTool, History } from "lucide-react";
 
 export default function AdminSidebar() {
   const pathname = usePathname();
@@ -15,6 +15,7 @@ const menuItems = [
   { name: "Catálogo", path: "/admin/catalog", icon: Library },
   { name: "Borradores", path: "/admin/drafts", icon: PenTool },
   { name: "Personajes", path: "/admin/characters", icon: Users },
+  { name: "Historial", path: "/admin/activity", icon: History },
   { name: "Sincronizar Subs", path: "/admin/subtitles", icon: Clock },
 ];
 

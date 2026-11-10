@@ -1028,22 +1028,31 @@ export default function DetailScreen() {
   }, [supabase]);
 
   const handleSaveProgress = async (url: string, time: number, duration: number) => {
-    if (!user || !duration || duration === 0) return;
+    if (!user || !Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0) return;
 
-    setProgressDict(prev => {
-      const newProgress = { ...prev };
-      
-      if (time < 6) {
-        if (newProgress[url]) {
-          delete newProgress[url];
-          supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
-        }
+    const position = Math.min(Math.max(time, 0), duration);
+    const { error } = await supabase.rpc("lunix_save_progress", {
+      video_key: url,
+      position_seconds: position,
+      duration_seconds: duration,
+    });
+    if (error) {
+      console.error("No se pudo guardar el progreso.");
+      return;
+    }
+
+    setProgressDict(previous => {
+      const progress = { ...previous };
+      if (position < 6) {
+        delete progress[url];
       } else {
-        const isFinished = duration - time <= 120;
-        newProgress[url] = { currentTime: time, duration, isFinished };
-        supabase.from('user_data').update({ progress: newProgress }).eq('user_id', user.id).then();
+        progress[url] = {
+          currentTime: position,
+          duration,
+          isFinished: duration - position <= 120,
+        };
       }
-      return newProgress;
+      return progress;
     });
   };
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { deleteOwnAccount } from "./actions";
 import { createClient } from "@/utils/supabase/client";
 import { 
   ArrowLeft, Settings, PlayCircle, Subtitles, Lock, Trash2, 
@@ -123,20 +124,13 @@ export default function SettingsPage() {
     setIsSaving(true);
 
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: userAuth.email,
-        password: deletePassword,
-      });
-
-      if (authError) {
-        alert("La contraseña es incorrecta. No se pudo verificar tu identidad.");
-        setIsSaving(false);
+      const { error } = await deleteOwnAccount(deletePassword);
+      if (error) {
+        alert(error);
         return;
       }
 
-      await supabase.from('user_data').delete().eq('user_id', userAuth.id);
-      await supabase.auth.signOut();
-      
+      setDeletePassword("");
       router.push("/");
       router.refresh();
     } catch (err) {
