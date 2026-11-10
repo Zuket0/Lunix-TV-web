@@ -6,9 +6,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const supabase = await createClient();
   
   // Verificar la sesión
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-  if (!session) {
+  if (authError || !user) {
     redirect("/login");
   }
 
@@ -16,7 +16,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const { data } = await supabase
     .from('user_data')
     .select('role')
-    .eq('user_id', session.user.id)
+    .eq('user_id', user.id)
     .single();
 
   // Si no es admin, chau
