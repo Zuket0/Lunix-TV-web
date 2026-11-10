@@ -56,7 +56,7 @@ const processVideoUrl = (url?: string) => {
 // ============================================================================
 // Video Banner
 // ============================================================================
-function HeroVideo({ src, isMuted, isActive, startAtMinute10 = false }: { src: string; isMuted: boolean; isActive: boolean; startAtMinute10?: boolean }) {
+function HeroVideo({ src, isMuted, isActive }: { src: string; isMuted: boolean; isActive: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -79,10 +79,7 @@ function HeroVideo({ src, isMuted, isActive, startAtMinute10 = false }: { src: s
       playsInline
       className="w-full h-full object-cover object-top"
       onLoadedMetadata={(e) => {
-        const targetTime = startAtMinute10 ? 600 : 5; 
-        if (e.currentTarget.duration > targetTime) {
-          e.currentTarget.currentTime = targetTime;
-        } else if (e.currentTarget.duration > 5) {
+        if (e.currentTarget.duration > 5) {
           e.currentTarget.currentTime = 5;
         }
       }}
@@ -464,8 +461,9 @@ export default function Home() {
         setIsLoadingItems(true);
         setError(null);
         
+        const { data: { user } } = await supabase.auth.getUser();
         const { data: catalogData, error: supabaseError } = await supabase
-          .from('catalog')
+          .from(user ? 'catalog' : 'public_catalog_metadata')
           .select('*')
           .eq('is_active', true) 
           .order('id', { ascending: true });
@@ -473,7 +471,7 @@ export default function Home() {
         if (supabaseError) throw new Error(supabaseError.message);
 
         const { data: episodesData } = await supabase
-          .from('episodes')
+          .from(user ? 'episodes' : 'public_episode_metadata')
           .select('*')
           .order('season_number', { ascending: true })
           .order('episode_number', { ascending: true });
@@ -925,21 +923,7 @@ export default function Home() {
                 {heroItems.length > 0 && (
                   <div className="relative w-full h-[60vh] md:h-[70vh] min-h-[400px] mb-12 flex items-end">
                     {heroItems.map((hero, index) => {
-                      const hasDirectVideo = hero.trailerUrl || hero.videoUrl;
-                      
-                      let firstEpisodeUrl;
-                      if (hero.seasons) {
-                        for (const season of hero.seasons) {
-                          const validEp = season.episodes?.find((ep: any) => ep.videoUrl);
-                          if (validEp) {
-                            firstEpisodeUrl = validEp.videoUrl;
-                            break;
-                          }
-                        }
-                      }
-
-                      const videoSource = hasDirectVideo || firstEpisodeUrl;
-                      const startAtMinute10 = !hasDirectVideo && !!firstEpisodeUrl;
+                      const videoSource = hero.trailerUrl;
                       const isActive = index === heroIndex;
 
                       return (
@@ -948,7 +932,7 @@ export default function Home() {
                           className={`absolute inset-0 transition-opacity duration-1000 ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
                         >
                           {videoSource ? (
-                            <HeroVideo src={videoSource} isMuted={isHeroMuted} isActive={isActive} startAtMinute10={startAtMinute10} />
+                            <HeroVideo src={videoSource} isMuted={isHeroMuted} isActive={isActive} />
                           ) : (
                             <Image src={hero.image} alt={hero.title} fill className="object-cover object-top" priority sizes="100vw"/>
                           )}

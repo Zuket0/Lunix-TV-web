@@ -1146,8 +1146,9 @@ export default function DetailScreen() {
       try {
         setIsLoading(true);
         
+        const { data: { user } } = await supabase.auth.getUser();
         const { data: catalogData, error: catalogError } = await supabase
-          .from('catalog')
+          .from(user ? 'catalog' : 'public_catalog_metadata')
           .select('*');
           
         if (catalogError) throw new Error("Error al conectar con la base de datos.");
@@ -1158,7 +1159,7 @@ export default function DetailScreen() {
         if (foundItem) {
           if (foundItem.type.toLowerCase() !== 'movie' && foundItem.type.toLowerCase() !== 'pelicula') {
             const { data: episodesData } = await supabase
-              .from('episodes')
+              .from(user ? 'episodes' : 'public_episode_metadata')
               .select('*')
               .eq('catalog_id', foundItem.id)
               .order('season_number', { ascending: true })
@@ -1179,7 +1180,7 @@ export default function DetailScreen() {
                 
                 existingSeason.episodes.push({
                   title: ep.title,
-                  videoUrl: ep.video_url,
+                  videoUrl: ep.video_url || '',
                   imageUrl: ep.image_url || foundItem.image,
                   audio: ep.audio || "Doblado",
                   subtitle_url: ep.subtitle_url
@@ -1512,6 +1513,10 @@ export default function DetailScreen() {
                   <div className="flex items-center space-x-3 sm:space-x-4 pl-1">
                     <button 
                       onClick={() => {
+                        if (!user) {
+                          router.push("/login");
+                          return;
+                        }
                         if (resumeInfo?.isResuming) {
                           if (isMovie && item.videoUrl) {
                             handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image, subtitle_url: item.subtitle_url });
