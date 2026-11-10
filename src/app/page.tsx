@@ -57,34 +57,44 @@ const processVideoUrl = (url?: string) => {
 // ============================================================================
 // Video Banner
 // ============================================================================
-function HeroVideo({ src, isMuted, isActive }: { src: string; isMuted: boolean; isActive: boolean }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+function HeroMedia({ image, title, trailer, isMuted }: {
+  image: string;
+  title: string;
+  trailer?: string;
+  isMuted: boolean;
+}) {
+  const [posterReady, setPosterReady] = useState(false);
+  const [loadTrailer, setLoadTrailer] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
 
   useEffect(() => {
-    if (videoRef.current) {
-      if (isActive) {
-        videoRef.current.play().catch(e => console.log("Autoplay prevent: ", e));
-      } else {
-        videoRef.current.pause();
-      }
-    }
-  }, [isActive]);
+    if (!posterReady || !trailer) return;
+    const timeout = window.setTimeout(() => setLoadTrailer(true), 1200);
+    return () => window.clearTimeout(timeout);
+  }, [posterReady, trailer]);
 
   return (
-    <video 
-      ref={videoRef}
-      src={processVideoUrl(src)} 
-      autoPlay={isActive} 
-      muted={isMuted} 
-      loop 
-      playsInline
-      className="w-full h-full object-cover object-top"
-      onLoadedMetadata={(e) => {
-        if (e.currentTarget.duration > 5) {
-          e.currentTarget.currentTime = 5;
-        }
-      }}
-    />
+    <>
+      {image && (
+        <Image src={image} alt={title} fill className="object-cover object-top" priority sizes="100vw"
+          onLoad={() => setPosterReady(true)} onError={() => setPosterReady(true)} />
+      )}
+      {trailer && (loadTrailer || !image) && (
+        <video
+          src={processVideoUrl(trailer)}
+          autoPlay
+          muted={isMuted}
+          loop
+          playsInline
+          onPlaying={() => setIsPlaying(true)}
+          onError={() => setIsPlaying(false)}
+          className={`absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-500 ${isPlaying ? "opacity-100" : "opacity-0"}`}
+          onLoadedMetadata={event => {
+            if (event.currentTarget.duration > 5) event.currentTarget.currentTime = 5;
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -920,25 +930,19 @@ export default function Home() {
               <>
                 {heroItems.length > 0 && (
                   <div className="relative w-full h-[60vh] md:h-[70vh] min-h-[400px] mb-12 flex items-end">
-                    {heroItems.map((hero, index) => {
-                      const videoSource = hero.trailerUrl;
-                      const isActive = index === heroIndex;
-
-                      return (
-                        <div 
-                          key={hero.id} 
-                          className={`absolute inset-0 transition-opacity duration-1000 ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
-                        >
-                          {videoSource ? (
-                            <HeroVideo src={videoSource} isMuted={isHeroMuted} isActive={isActive} />
-                          ) : (
-                            <Image src={hero.image} alt={hero.title} fill className="object-cover object-top" priority sizes="100vw"/>
-                          )}
-                          <div className="absolute inset-0 bg-gradient-to-r from-[#0F0F0F] via-[#0F0F0F]/40 to-transparent" />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#0F0F0F] via-transparent to-transparent" />
-                        </div>
-                      );
-                    })}
+                    {heroItems[heroIndex] && (
+                      <div className="absolute inset-0 z-10">
+                        <HeroMedia
+                          key={heroItems[heroIndex].id}
+                          image={heroItems[heroIndex].image}
+                          title={heroItems[heroIndex].title}
+                          trailer={heroItems[heroIndex].trailerUrl}
+                          isMuted={isHeroMuted}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-r from-[#0F0F0F] via-[#0F0F0F]/40 to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#0F0F0F] via-transparent to-transparent" />
+                      </div>
+                    )}
 
                     <div className="relative z-20 px-6 md:px-12 pb-12 w-full max-w-4xl">
                       {heroItems.map((hero, index) => {
