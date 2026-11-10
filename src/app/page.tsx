@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { TYPE_MAP, DICTIONARY, TARGET_GENRES, TARGET_ORIGINS, AVATARS} from "@/lib/constants";
+import { indexProgress } from "@/lib/playback-progress";
 import { useCharacters } from "@/hooks/useCharacters";
 import { 
   Film, Tv, Play as PlayIcon, Compass, Bookmark, Search, 
@@ -25,7 +26,7 @@ interface CatalogItem {
   image: string; 
   logo?: string;
   trailerUrl?: string;
-  videoUrl?: string;
+  playback_key?: string;
   seasons?: any[]; 
   created_at?: string; 
   hasNewEpisodes?: boolean; 
@@ -284,7 +285,7 @@ export default function Home() {
         const { data, error } = await supabase.from('user_data').select('*').eq('user_id', currentUser.id).single();
         if (data) {
           setMyListIds(data.my_list || []);
-          setProgressDict(data.progress || {});
+          setProgressDict(await indexProgress(data.progress || {}));
           
           // Guardar nickname y avatar en los estados
           setNickname(data.nickname || "");
@@ -341,10 +342,10 @@ export default function Home() {
       const foundItem = allItems.find(item => {
         const type = item.type?.toLowerCase().trim();
         if (type === 'movie' || type === 'pelicula') {
-          return processVideoUrl(item.videoUrl) === url || item.videoUrl === url;
+          return item.playback_key === url;
         } else {
           return item.seasons?.some(s => 
-            s.episodes.some((e: any) => processVideoUrl(e.videoUrl) === url || e.videoUrl === url)
+            s.episodes.some((e: any) => e.playback_key === url)
           );
         }
       });
@@ -367,9 +368,7 @@ export default function Home() {
         foundItem.seasons?.forEach((season: any) => {
           season.episodes?.forEach((ep: any) => {
             totalEpisodes++;
-            const epUrl1 = ep.videoUrl || "";
-            const epUrl2 = processVideoUrl(ep.videoUrl);
-            const epProg = progressDict[epUrl1] || progressDict[epUrl2];
+            const epProg = progressDict[ep.playback_key];
 
             if (epProg) {
               if (epProg.currentTime >= 6 || epProg.isFinished) hasStartedAny = true;
@@ -461,9 +460,8 @@ export default function Home() {
         setIsLoadingItems(true);
         setError(null);
         
-        const { data: { user } } = await supabase.auth.getUser();
         const { data: catalogData, error: supabaseError } = await supabase
-          .from(user ? 'catalog' : 'public_catalog_metadata')
+          .from('public_catalog_metadata')
           .select('*')
           .eq('is_active', true) 
           .order('id', { ascending: true });
@@ -471,7 +469,7 @@ export default function Home() {
         if (supabaseError) throw new Error(supabaseError.message);
 
         const { data: episodesData } = await supabase
-          .from(user ? 'episodes' : 'public_episode_metadata')
+          .from('public_episode_metadata')
           .select('*')
           .order('season_number', { ascending: true })
           .order('episode_number', { ascending: true });
@@ -508,7 +506,7 @@ export default function Home() {
                   
                   existingSeason.episodes.push({
                     title: ep.title,
-                    videoUrl: ep.video_url,
+                    playback_key: ep.playback_key,
                     imageUrl: ep.image_url || item.image,
                   });
                 });

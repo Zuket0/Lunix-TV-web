@@ -6,21 +6,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
 import { AVATARS } from "@/lib/constants";
+import { indexProgress } from "@/lib/playback-progress";
 import { useCharacters } from "@/hooks/useCharacters";
 import { 
   ArrowLeft, User, CheckCircle2, Loader2, Calendar,
   Film, Tv, Play, Activity, ChevronRight, Camera, Star, ChevronLeft, Settings
 } from "lucide-react";
-
-const processVideoUrl = (url?: string) => {
-  if (!url) return "";
-  if (url.includes("dropbox.com")) {
-    return url.replace("www.dropbox.com", "dl.dropboxusercontent.com")
-              .replace("dropbox.com", "dl.dropboxusercontent.com")
-              .replace("dl=0", "raw=1");
-  }
-  return url;
-};
 
 // ============================================================================
 // Carrusel Mini
@@ -130,8 +121,8 @@ export default function ProfilePage() {
       setUserAuth(user);
 
       const [catRes, epRes, userRes] = await Promise.all([
-        supabase.from('catalog').select('*'),
-        supabase.from('episodes').select('*'),
+        supabase.from('public_catalog_metadata').select('*'),
+        supabase.from('public_episode_metadata').select('*'),
         supabase.from('user_data').select('*').eq('user_id', user.id).single()
       ]);
 
@@ -139,7 +130,7 @@ export default function ProfilePage() {
       setEpisodes(epRes.data || []);
       
       if (userRes.data) {
-        setUserData(userRes.data);
+        setUserData({ ...userRes.data, progress: await indexProgress(userRes.data.progress || {}) });
         setNickname(userRes.data.nickname || "");
         setAvatarId(userRes.data.avatar_id || 1);
         setCharacterId(userRes.data.character_id || 0);
@@ -160,7 +151,7 @@ export default function ProfilePage() {
       const type = item.type?.toLowerCase();
       
       if (type === 'movie' || type === 'pelicula') {
-        const prog = progress[item.videoUrl] || progress[processVideoUrl(item.videoUrl)];
+        const prog = progress[item.playback_key];
         if (prog) {
           if (prog.isFinished) finishedIds.add(item.id);
           else watchingIds.add(item.id);
@@ -173,7 +164,7 @@ export default function ProfilePage() {
         let startedAny = false;
 
         itemEpisodes.forEach(ep => {
-          const prog = progress[ep.video_url] || progress[processVideoUrl(ep.video_url)];
+          const prog = progress[ep.playback_key];
           if (prog) {
             startedAny = true;
             if (prog.isFinished) finishedCount++;
@@ -218,10 +209,10 @@ export default function ProfilePage() {
       const foundItem = catalog.find(item => {
         const type = item.type?.toLowerCase().trim();
         if (type === 'movie' || type === 'pelicula') {
-          return processVideoUrl(item.videoUrl) === url || item.videoUrl === url;
+          return item.playback_key === url;
         } else {
           const itemEpisodes = episodes.filter(ep => ep.catalog_id === item.id);
-          return itemEpisodes.some(e => processVideoUrl(e.video_url) === url || e.video_url === url);
+          return itemEpisodes.some(e => e.playback_key === url);
         }
       });
 
@@ -240,9 +231,7 @@ export default function ProfilePage() {
         let hasStartedAny = false;
 
         itemEpisodes.forEach(ep => {
-          const epUrl1 = ep.video_url || "";
-          const epUrl2 = processVideoUrl(ep.video_url);
-          const epProg = progressDict[epUrl1] || progressDict[epUrl2];
+          const epProg = progressDict[ep.playback_key];
 
           if (epProg) {
             if (epProg.currentTime >= 6 || epProg.isFinished) hasStartedAny = true;

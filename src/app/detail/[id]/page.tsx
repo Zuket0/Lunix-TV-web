@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { createClient } from "@/utils/supabase/client";
 import { DICTIONARY, AVATARS} from "@/lib/constants";
+import { indexProgress } from "@/lib/playback-progress";
 import { useCharacters } from "@/hooks/useCharacters";
 import { 
   Play, Plus, Check, ArrowLeft, Loader2, AlertTriangle, Search, Clock3, 
@@ -14,12 +15,14 @@ import {
 interface Episode {
   id?: number; 
   title: string;
-  videoUrl: string;
+  playback_key?: string;
   imageUrl: string;
   duration?: string;
   audio?: string;
   subtitle_url?: string;
 }
+
+type PlayingEpisode = Episode & { videoUrl: string };
 
 interface Season {
   name: string;
@@ -39,10 +42,9 @@ interface CatalogItem {
   image: string;
   logo?: string;
   trailerUrl?: string;
-  videoUrl?: string;
+  playback_key?: string;
   seasons?: Season[];
   audio?: string;
-  subtitle_url?: string;
 }
 
 const CATEGORIES = [
@@ -101,7 +103,7 @@ function LunixPlayer({
   onNextEpisode,
   onSaveProgress
 }: { 
-  episode: Episode; 
+  episode: PlayingEpisode;
   item: CatalogItem;
   initialProgress?: { currentTime: number, isFinished: boolean };
   onClose: () => void;
@@ -215,7 +217,7 @@ function LunixPlayer({
   };
 
   const allEpisodes = item.seasons?.flatMap(s => s.episodes) || [];
-  const currentIndex = allEpisodes.findIndex(e => e.videoUrl === episode.videoUrl);
+  const currentIndex = allEpisodes.findIndex(e => e.playback_key === episode.playback_key);
   const nextEpisode = currentIndex >= 0 && currentIndex < allEpisodes.length - 1 ? allEpisodes[currentIndex + 1] : null;
 
   const hasAutoSkipped = useRef(false);
@@ -753,44 +755,7 @@ function LunixPlayer({
 // Tarjeta de Episodio
 // ============================================================================
 function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode; progressData?: any; onClick: () => void }) {
-  const [duration, setDuration] = useState<string | null>(episode.duration || null);
-  const [loading, setLoading] = useState(!episode.duration);
-
-  useEffect(() => {
-    if (episode.duration || !episode.videoUrl) {
-      setLoading(false);
-      return;
-    }
-    
-    const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-    if (cachedDurations[episode.videoUrl]) {
-      setDuration(cachedDurations[episode.videoUrl]);
-      setLoading(false);
-      return;
-    }
-
-    const fallbackTimer = setTimeout(() => setLoading(false), 2500);
-    const vid = document.createElement("video");
-    vid.src = processVideoUrl(episode.videoUrl);
-    vid.preload = "metadata";
-    vid.onloadedmetadata = () => {
-      clearTimeout(fallbackTimer);
-      if (vid.duration && vid.duration !== Infinity) {
-        const minutes = Math.floor(vid.duration / 60);
-        const durationText = `${minutes}m`;
-        setDuration(durationText);
-        
-        const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-        updatedDurations[episode.videoUrl] = durationText;
-        localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
-      }
-      setLoading(false);
-    };
-    vid.onerror = () => {
-      clearTimeout(fallbackTimer);
-      setLoading(false);
-    };
-  }, [episode]);
+  const duration = episode.duration || (progressData?.duration ? Math.floor(progressData.duration / 60) + "m" : null);
 
   return (
     <div onClick={onClick} className="group relative z-0 hover:z-20 flex flex-row sm:flex-col bg-transparent sm:bg-[#1E1E1E] rounded-none sm:rounded-xl overflow-hidden shadow-none sm:shadow-lg border-b border-gray-800/50 sm:border-2 sm:border-transparent sm:hover:border-[#BB86FC] sm:hover:scale-105 transition-all duration-300 cursor-pointer shrink-0 py-3 sm:py-0">
@@ -814,7 +779,7 @@ function EpisodeItemCard({ episode, progressData, onClick }: { episode: Episode;
         </div>
 
         <div className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md bg-black/80 flex items-center justify-center z-20">
-          {loading ? <Loader2 className="w-3 h-3 text-[#BB86FC] animate-spin" /> : duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
+          {duration ? <span className="text-[10px] sm:text-xs text-white font-medium">{duration}</span> : <span className="text-[10px] sm:text-xs text-gray-400">--m</span>}
         </div>
 
         {progressData && !progressData.isFinished && (
@@ -991,8 +956,7 @@ export default function DetailScreen() {
   const [error, setError] = useState<string | null>(null);
   
   const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
-  const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
-  const [movieDuration, setMovieDuration] = useState<string | null>(null);
+  const [playingEpisode, setPlayingEpisode] = useState<PlayingEpisode | null>(null);
 
   const [resumeInfo, setResumeInfo] = useState<{ text: string, episode: Episode | null, isResuming: boolean } | null>(null);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
@@ -1001,6 +965,26 @@ export default function DetailScreen() {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [myListIds, setMyListIds] = useState<number[]>([]);
   const [progressDict, setProgressDict] = useState<Record<string, any>>({});
+  const [indexedProgress, setIndexedProgress] = useState<Record<string, any>>({});
+  const [playbackError, setPlaybackError] = useState("");
+  const playbackRequest = useRef(0);
+
+  useEffect(() => {
+    let current = true;
+    indexProgress(progressDict).then(index => {
+      if (current) setIndexedProgress(index);
+    }).catch(() => {
+      if (current) setIndexedProgress({});
+    });
+    return () => { current = false; };
+  }, [progressDict]);
+
+  useEffect(() => {
+    setPlayingEpisode(null);
+    setPlaybackError("");
+    return () => { playbackRequest.current++; };
+  }, [idParam]);
+
 
   const [nickname, setNickname] = useState("");
   const [avatarId, setAvatarId] = useState(1);
@@ -1064,6 +1048,9 @@ export default function DetailScreen() {
   };
 
   const handleLogout = async () => {
+    playbackRequest.current++;
+    setPlayingEpisode(null);
+    setIndexedProgress({});
     await supabase.auth.signOut();
     setUser(null);
     setIsProfileMenuOpen(false);
@@ -1083,13 +1070,28 @@ export default function DetailScreen() {
   const userGradient = userAvatarConfig.gradient;
 
   const handlePlayRequest = async (ep: Episode) => {
+    const request = ++playbackRequest.current;
+    setPlaybackError("");
     const { data: { user } } = await supabase.auth.getUser();
-    
+    if (request !== playbackRequest.current) return;
     if (!user) {
       router.push("/login");
-    } else {
-      setPlayingEpisode(ep);
+      return;
     }
+    if (!item || !ep.playback_key) return;
+
+    const { data, error } = await supabase.rpc('lunix_resolve_playback', {
+      title_id: item.id,
+      requested_key: ep.playback_key,
+    }).maybeSingle<{ video_url: string; subtitle_url: string | null }>();
+    if (request !== playbackRequest.current) return;
+    if (error || !data?.video_url) {
+      setPlayingEpisode(null);
+      setPlaybackError("No se pudo cargar el video. Intenta de nuevo.");
+      return;
+    }
+
+    setPlayingEpisode({ ...ep, videoUrl: data.video_url, subtitle_url: data.subtitle_url ?? undefined });
   };
 
   useEffect(() => {
@@ -1098,9 +1100,7 @@ export default function DetailScreen() {
     let found = false;
 
     if (item.type.toLowerCase() === 'movie' || item.type.toLowerCase() === 'pelicula') {
-      const url1 = item.videoUrl || "";
-      const url2 = processVideoUrl(item.videoUrl);
-      const progress = progressDict[url1] || progressDict[url2];
+      const progress = item.playback_key && indexedProgress[item.playback_key];
       
       if (progress && !progress.isFinished && progress.currentTime > 6) {
         const h = Math.floor(progress.currentTime / 3600);
@@ -1115,9 +1115,7 @@ export default function DetailScreen() {
         const season = item.seasons[sIndex];
         for (let eIndex = 0; eIndex < season.episodes.length; eIndex++) {
           const ep = season.episodes[eIndex];
-          const url1 = ep.videoUrl || "";
-          const url2 = processVideoUrl(ep.videoUrl);
-          const progress = progressDict[url1] || progressDict[url2];
+          const progress = ep.playback_key && indexedProgress[ep.playback_key];
 
           if (progress && !progress.isFinished && progress.currentTime > 6) {
             const cleanSeasonName = getCleanSeasonName(season.name, item.title);
@@ -1135,7 +1133,7 @@ export default function DetailScreen() {
     }
     
     if (!found) setResumeInfo(null);
-  }, [item, progressDict]);
+  }, [item, indexedProgress]);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -1146,9 +1144,8 @@ export default function DetailScreen() {
       try {
         setIsLoading(true);
         
-        const { data: { user } } = await supabase.auth.getUser();
         const { data: catalogData, error: catalogError } = await supabase
-          .from(user ? 'catalog' : 'public_catalog_metadata')
+          .from('public_catalog_metadata')
           .select('*');
           
         if (catalogError) throw new Error("Error al conectar con la base de datos.");
@@ -1159,7 +1156,7 @@ export default function DetailScreen() {
         if (foundItem) {
           if (foundItem.type.toLowerCase() !== 'movie' && foundItem.type.toLowerCase() !== 'pelicula') {
             const { data: episodesData } = await supabase
-              .from(user ? 'episodes' : 'public_episode_metadata')
+              .from('public_episode_metadata')
               .select('*')
               .eq('catalog_id', foundItem.id)
               .order('season_number', { ascending: true })
@@ -1180,10 +1177,9 @@ export default function DetailScreen() {
                 
                 existingSeason.episodes.push({
                   title: ep.title,
-                  videoUrl: ep.video_url || '',
+                  playback_key: ep.playback_key,
                   imageUrl: ep.image_url || foundItem.image,
                   audio: ep.audio || "Doblado",
-                  subtitle_url: ep.subtitle_url
                 });
               });
 
@@ -1203,32 +1199,6 @@ export default function DetailScreen() {
     }
     fetchItemDetails();
   }, [idParam, supabase]);
-
-  useEffect(() => {
-    if (item && (item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula") && item.videoUrl) {
-      
-      const currentVideoUrl = item.videoUrl;
-      const cachedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-      
-      if (cachedDurations[currentVideoUrl]) {
-        setMovieDuration(cachedDurations[currentVideoUrl]);
-        return;
-      }
-
-      const vid = document.createElement("video");
-      vid.src = processVideoUrl(currentVideoUrl);
-      vid.preload = "metadata";
-      vid.onloadedmetadata = () => {
-        if (vid.duration && vid.duration !== Infinity) {
-          const durationText = formatMovieDuration(vid.duration);
-          setMovieDuration(durationText);
-          const updatedDurations = JSON.parse(localStorage.getItem('lunix_durations') || '{}');
-          updatedDurations[currentVideoUrl] = durationText;
-          localStorage.setItem('lunix_durations', JSON.stringify(updatedDurations));
-        }
-      };
-    }
-  }, [item]);
 
   const toggleMyList = async () => {
     if (!item) return;
@@ -1271,6 +1241,8 @@ export default function DetailScreen() {
 
   const isMovie = item.type.toLowerCase() === "movie" || item.type.toLowerCase() === "pelicula";
   const isSaved = myListIds.includes(item.id);
+  const watchedDuration = item.playback_key && indexedProgress[item.playback_key]?.duration;
+  const movieDuration = watchedDuration ? formatMovieDuration(watchedDuration) : null;
 
   return (
     <>
@@ -1279,7 +1251,7 @@ export default function DetailScreen() {
           key={playingEpisode.videoUrl}
           episode={playingEpisode} 
           item={item}
-          initialProgress={progressDict[playingEpisode.videoUrl] || progressDict[processVideoUrl(playingEpisode.videoUrl)]}
+          initialProgress={playingEpisode.playback_key ? indexedProgress[playingEpisode.playback_key] : undefined}
           onClose={() => setPlayingEpisode(null)} 
           onNextEpisode={(ep) => handlePlayRequest(ep)} 
           onSaveProgress={handleSaveProgress}
@@ -1505,6 +1477,7 @@ export default function DetailScreen() {
                 </div>
 
                 <div className="flex flex-col items-start shrink-0 pb-4 mt-2">
+                  {playbackError && <p role="alert" className="mb-3 text-red-300">{playbackError}</p>}
                   {resumeInfo && (
                     <span className="text-[#BB86FC] text-xs sm:text-sm font-bold mb-3 pl-1 tracking-wider uppercase">
                       {isMovie ? `Retomar en ${resumeInfo.text}` : `Continuar viendo: ${resumeInfo.text}`}
@@ -1518,14 +1491,14 @@ export default function DetailScreen() {
                           return;
                         }
                         if (resumeInfo?.isResuming) {
-                          if (isMovie && item.videoUrl) {
-                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image, subtitle_url: item.subtitle_url });
+                          if (isMovie && item.playback_key) {
+                            handlePlayRequest({ title: item.title, playback_key: item.playback_key, imageUrl: item.image });
                           } else if (resumeInfo.episode) {
                             handlePlayRequest(resumeInfo.episode);
                           }
                         } else {
-                          if (isMovie && item.videoUrl) {
-                            handlePlayRequest({ title: item.title, videoUrl: item.videoUrl, imageUrl: item.image, subtitle_url: item.subtitle_url });
+                          if (isMovie && item.playback_key) {
+                            handlePlayRequest({ title: item.title, playback_key: item.playback_key, imageUrl: item.image });
                           } else if (!isMovie && item.seasons && item.seasons.length > 0 && item.seasons[0].episodes.length > 0) {
                             handlePlayRequest(item.seasons[0].episodes[0]);
                           }
@@ -1618,9 +1591,9 @@ export default function DetailScreen() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:gap-4 md:gap-6 px-4 sm:px-5 md:px-10 pb-6 shrink-0">
                       {selectedSeason.episodes?.map((episode, epIndex) => (
                         <EpisodeItemCard 
-                          key={episode.videoUrl || epIndex.toString()} 
+                          key={epIndex}
                           episode={episode} 
-                          progressData={progressDict[episode.videoUrl] || progressDict[processVideoUrl(episode.videoUrl)]}
+                          progressData={episode.playback_key ? indexedProgress[episode.playback_key] : undefined}
                           onClick={() => handlePlayRequest(episode)} 
                         />
                       ))}
